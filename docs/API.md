@@ -28,6 +28,7 @@
 | 插件仓库 | `/api/settings/plugins` | 插件清单/一键安装/卸载（V2.0.0，仅 ADMIN） |
 | 工具风险 | `/api/settings/tool-risks` | 风险分级快照/提级/沙箱探针（V2.1.0 + V2.4.0，仅 ADMIN） |
 | 工作流 | `/api/workflow` | 工作流定义/运行（SSE）/运行历史（V2.9.0 R2） |
+| 定时调度 | `/api/schedules` | 调度 CRUD/启停/触发历史（V2.11.0 R2，仅 ADMIN） |
 | 审计日志 | `/api/settings/audit-logs` | 管理面操作留痕查询（V2.4.0，仅 ADMIN） |
 | 可观测 | `/actuator` | health/metrics/prometheus（V2.2.0） |
 
@@ -326,6 +327,21 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 | GET | `/api/workflow/runs/{runtimeId}` | 运行详情（含逐节点轨迹，对应 `workflow_runtime_node` 双表留档） |
 
 **SSE 事件契约**：复用 Agent 对话流的 `AgentStreamResponse` 结构（`eventType`/`content`/`iteration`/`toolName` 等）——节点开始 = `action`（`toolName`=节点 id，`toolInput`=节点配置）、节点输出 = `tool_result`、知识检索命中 = `rag`、终态 = `done`（content=最终输出）、异常 = `error`。前端按未知事件类型忽略，与 Agent SSE 同一解析器兼容。
+
+---
+
+## 定时调度（/api/schedules，仅 ROLE_ADMIN，V2.11.0 R2）
+
+cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数二选一；载荷绑定工作流运行（`workflow_run`）或 Agent 消息（`agent_message`，本批次仅预留枚举，触发时以 failed 留档占位）。每次触发写 `task_runtime` 一行留档（`parent_session_id='schedule:{id}'` 关联）；服务重启时启动钩子重算全部启用行的 `next_run_at`（错过的时间窗不补跑）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/schedules` | 调度列表 |
+| POST | `/api/schedules` | 新增调度（body: `{"name":"...","cron":"0 0 3 * * *","intervalSeconds":null,"payloadType":"workflow_run","payloadRef":"<工作流 id>","enabled":true}`；cron/intervalSeconds 必须二选一；workflow_run 载荷校验工作流定义存在） |
+| PUT | `/api/schedules/{id}` | 更新/启停（body 同上，字段可省略表示不变；禁用时 `next_run_at` 置空，重启用自动重算） |
+| GET | `/api/schedules/{id}/runs` | 最近触发历史（task_runtime 留档，含 status/durationMs/errorMsg，`limit` 默认 20） |
+
+**触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。
 
 ---
 

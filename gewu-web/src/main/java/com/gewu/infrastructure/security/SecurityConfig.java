@@ -93,6 +93,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/agent/definitions/**").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/approve").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/reject").hasRole("ADMIN")
+                // V2.11.0 R2：定时调度管理为运维操作，仅管理员（服务端强制，前端仅展示）
+                .requestMatchers("/api/schedules/**").hasRole("ADMIN")
                 .requestMatchers("/actuator/**").hasRole("ACTUATOR") // 执行器需要 ACTUATOR 角色
                 .anyRequest().authenticated()                     // 其他请求必须认证（含 /api/chat/**、/api/service/**、/api/user/**）
             )

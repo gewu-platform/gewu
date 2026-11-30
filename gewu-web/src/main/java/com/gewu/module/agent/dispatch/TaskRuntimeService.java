@@ -174,6 +174,32 @@ public class TaskRuntimeService {
         }
     }
 
+    /**
+     * 按受理来源（parent_session_id）查询最近执行留行，按 id 倒序限条。
+     *
+     * <p>V2.11.0 R2 T2.3 新增：调度触发历史查询入口——调度执行的受理来源约定为
+     * {@code parent_session_id = 'schedule:{调度 id}'}（见 ScheduleExecutionService.scheduleOrigin）。
+     * 只读查询，不改变既有状态机语义；留档不可用时降级为空列表。</p>
+     *
+     * @param parentSessionId 受理来源（调度场景为 schedule:{id}）
+     * @param limit           返回条数上限（默认建议 20）
+     */
+    public List<TaskRuntimeEntity> listByParentSession(String parentSessionId, int limit) {
+        if (parentSessionId == null || parentSessionId.isBlank()) {
+            return List.of();
+        }
+        try {
+            return taskRuntimeMapper.selectList(new LambdaQueryWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getParentSessionId, parentSessionId)
+                    .orderByDesc(TaskRuntimeEntity::getId)
+                    .last("LIMIT " + Math.max(1, Math.min(limit, 200))));
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 受理来源查询失败（降级为空）：parentSessionId={}, err={}",
+                    parentSessionId, e.getMessage());
+            return List.of();
+        }
+    }
+
     // ==================== T1.4 重启恢复 ====================
 
     /**

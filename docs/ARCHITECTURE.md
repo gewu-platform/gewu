@@ -153,6 +153,32 @@ AsyncTaskDispatcher（dispatch 包，独立线程池 4 线程 daemon + 无界队
 3. **旁路留档**：task_runtime 读写失败仅告警不阻断派发主链路（对齐 workflow_runtime 旁路语义）。
 4. **表**：`task_runtime`（迁移 `V7__task_runtime.sql` + init.sql 双轨同步；数据模型表见下）；状态机 queued→running→completed/failed，终态不可迁移，cancelled 为 R2 调度器预留。
 
+## 定时调度（V2.11.0 R2，module/schedule）
+
+新包 `com.gewu.module.schedule`，与 agent/dispatch 既有类零侵入（仅调用 `TaskRuntimeService` 公共接口）；表 `schedule`（迁移 `V9__schedule.sql` + init.sql 双轨同步）。
+
+**取舍记录**（V2.11.0-PLAN R2）：cron 解析用 Spring 自带 `CronExpression`，不引 Quartz/cron-utils 新依赖；不做复杂依赖 DAG；`agent_message` 载荷类型本批次仅预留枚举——触发时登记一行 failed 留档（统一文案「执行链路待后续批次接入」），避免与 agent 链路耦合过深。
+
+```
+ScheduleService（自管单线程 ScheduledExecutorService，tick 10s daemon）
+  ├─ 启动恢复（ApplicationReadyEvent）：enabled 行重算 next_run_at（错过窗口不补跑，防重启风暴）
+  └─ tick：扫描 enabled=1 AND next_run_at <= now，逐任务完全隔离（单任务异常只告警）
+        ▼
+ScheduleExecutionService（触发执行 + task_runtime 留档）
+  ├─ workflow_run：recordQueued(task_type=workflow 首次落用) → markRunning → WorkflowEngine.run
+  │                → markCompleted(outputJson) / markFailed(errorMsg)
+  ├─ agent_message：预留语义，直接登记 failed 留档（文案见类注释）
+  └─ 受理来源约定：parent_session_id='schedule:{id}'（触发历史查询键）
+        ▼
+ScheduleController（/api/schedules，SecurityConfig 强制 ROLE_ADMIN）
+  GET 列表 / POST 新增（校验：时间字段二选一 + cron 可解析 + 工作流定义存在）
+  PUT /{id} 更新启停（启用态重算 next_run_at，禁用置空）/ GET /{id}/runs 触发历史
+```
+
+**时间基线**：下一触发点以 max(now, 本轮应触发 next_run_at) 为起点计算，慢轮询不产生快进连锁触发；重启后错过的时间窗不补跑（取舍：避免重启突发风暴，补跑列为候选）。
+
+**TaskRuntimeService 扩展**：新增公共方法 `listByParentSession(parentSessionId, limit)`（T2.3 触发历史查询入口，只读，不改既有状态机语义）。
+
 ## 工作流引擎（V2.9.0 R2）
 
 新包 `com.gewu.module.workflow`，与 Agent 编排链路互不侵入（AgentService 零改动）。
@@ -215,7 +241,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 **新建会话 pending 交互（V2.8.1 ④，前端）**：点击「新建会话」仅置本地 pending 态（不调创建接口、不入库、不出现在会话列表）；首条消息发送时真实创建全新会话（fresh create，不复用已有活跃会话）并设置默认名 New Session；切换到其他会话时 pending 静默丢弃（无 DB 副作用）。
 
-## 数据模型（PostgreSQL + pgvector，20 表）
+## 数据模型（PostgreSQL + pgvector，21 表）
 
 | 表 | 说明 |
 |---|---|
@@ -226,6 +252,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 | `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 pgvector 向量列 + V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引） |
 | `memory_entry` | 长期记忆（V2.11.0 R4，迁移 V8；fact/preference/decision，pgvector(2048) 可空 + embedding_status，enabled 过滤） |
 | `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责） |
+| `schedule` | 定时调度（V2.11.0 R2，迁移 V9；cron/固定间隔二选一，载荷 workflow_run/agent_message） |
 | `llm_provider` | 模型配置中心（chat|embedding 双类型，AES 密文，激活唯一部分索引） |
 | `prompt_template` | 提示词模板（版本化） |
 | `agent_definition` 等 | Agent 定义持久化（运行时内存注册中心为主） |
