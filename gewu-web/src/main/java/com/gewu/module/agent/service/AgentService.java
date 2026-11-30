@@ -358,10 +358,12 @@ public class AgentService implements SubAgentRunner {
 
             // P8b RAG：指定知识文档时检索注入（失败降级继续，不阻断对话）
             if (finalKnowledgeIds != null && !finalKnowledgeIds.isEmpty()) {
+                long ragStartMs = System.currentTimeMillis();
                 try {
                     int topK = (finalRagTopK != null && finalRagTopK > 0 && finalRagTopK <= 10) ? finalRagTopK : 4;
                     StringBuilder ragCtx = new StringBuilder();
                     int hit = 0;
+                    java.util.List<Map<String, Object>> evidenceOut = new java.util.ArrayList<>();
                     for (Long docId : finalKnowledgeIds) {
                         List<KnowledgeSearchResult> results =
                                 knowledgeBaseService.searchByDocument(userMessage, docId, topK);
@@ -372,6 +374,18 @@ public class AgentService implements SubAgentRunner {
                                     r.getChunkIndex() != null ? r.getChunkIndex() : 0,
                                     r.getSimilarity() != null ? r.getSimilarity() : 0.0,
                                     r.getContent()));
+                            // V2.9.1 T1：证据详情透出（字段对齐前端 ChatView 宽兼容契约）
+                            Map<String, Object> ev = new java.util.LinkedHashMap<>();
+                            ev.put("chunkId", r.getChunkId());
+                            ev.put("documentId", r.getDocumentId());
+                            ev.put("docName", r.getDocumentName());
+                            String quote = r.getContent() != null && r.getContent().length() > 160
+                                    ? r.getContent().substring(0, 160) + "…" : r.getContent();
+                            ev.put("quote", quote);
+                            ev.put("score", r.getSimilarity());
+                            ev.put("rerankScore", r.getRerankScore());
+                            ev.put("chunkIndex", r.getChunkIndex());
+                            evidenceOut.add(ev);
                             hit++;
                         }
                         if (hit >= topK) break;
@@ -380,7 +394,19 @@ public class AgentService implements SubAgentRunner {
                         messages.add(SystemMessage.from(
                                 "以下是知识库中与用户问题相关的参考资料（仅作为回答依据，不要虚构未提及的内容）：\n\n"
                                         + ragCtx));
-                        sink.next(AgentStreamResponse.rag(hit));
+                        // V2.9.1 T2：run 轨迹摘要（retrieve 实测耗时；rerank 未启用不列，不造假步骤）
+                        long retrieveMs = System.currentTimeMillis() - ragStartMs;
+                        java.util.List<Map<String, Object>> steps = new java.util.ArrayList<>();
+                        Map<String, Object> st1 = new java.util.LinkedHashMap<>();
+                        st1.put("key", "retrieve");
+                        st1.put("detail", "知识库检索（" + finalKnowledgeIds.size() + " 篇文档）命中 " + hit + " 条");
+                        st1.put("durationMs", retrieveMs);
+                        steps.add(st1);
+                        Map<String, Object> run = new java.util.LinkedHashMap<>();
+                        run.put("retrieveMs", retrieveMs);
+                        run.put("evidenceCount", hit);
+                        run.put("steps", steps);
+                        sink.next(AgentStreamResponse.rag(hit, evidenceOut, run));
                         log.info("RAG 注入：docs={}, hits={}", finalKnowledgeIds, hit);
                     } else {
                         sink.next(AgentStreamResponse.rag(0));

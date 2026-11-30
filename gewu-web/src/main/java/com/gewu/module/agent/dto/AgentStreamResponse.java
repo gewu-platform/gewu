@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Agent 事件流 DTO
@@ -44,6 +45,12 @@ public class AgentStreamResponse {
 
     /** RAG 检索命中数（rag：>0 命中 / 0 无命中 / -1 检索失败，P8b） */
     private Integer ragHits;
+
+    /** V2.9.1 T1: RAG 证据详情（rag 事件）：chunkId/docName/quote/score/rerankScore，供前端溯源栏与卷尾引证索引 */
+    private List<Map<String, Object>> evidence;
+
+    /** V2.9.1 T2: run 轨迹摘要（rag 事件）：id/retrieveMs/steps[]{key,detail,durationMs}，供前端 run 卡 trace（不造假步骤，rerank 关闭时不列） */
+    private Map<String, Object> run;
 
     /** 累计输入 token（done，P8a 多轮合计） */
     private Integer inputTokens;
@@ -88,8 +95,15 @@ public class AgentStreamResponse {
     }
 
     /** RAG 注入结果事件（P8b） */
+    /** RAG 注入结果事件（P8b）：仅命中计数 */
     public static AgentStreamResponse rag(int hits) {
         return AgentStreamResponse.builder().eventType("rag").ragHits(hits).build();
+    }
+
+    /** RAG 注入结果事件（V2.9.1 T1/T2）：命中计数 + 证据详情 + run 轨迹摘要 */
+    public static AgentStreamResponse rag(int hits, List<Map<String, Object>> evidence, Map<String, Object> run) {
+        return AgentStreamResponse.builder().eventType("rag").ragHits(hits)
+                .evidence(evidence).run(run).build();
     }
 
     /** done 带 token 统计（P8a 会话模式多轮合计） */
