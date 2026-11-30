@@ -100,7 +100,7 @@
 
 请求体（`AgentChatRequest`）核心字段：`message`（必填）、`agentId`、`sessionId`、`modelId`、`systemPrompt`、`knowledgeDocumentIds`（请求级 RAG 文档）、`ragTopK`、`userId`（废弃信任，服务端以登录态解析）。
 
-### SSE 事件契约（十类，跨版本向后兼容）
+### SSE 事件契约（十四类，跨版本向后兼容）
 
 | eventType | 字段 | 说明 |
 |---|---|---|
@@ -114,8 +114,12 @@
 | `done` | content, iteration, toolsUsed, modelId, inputTokens?, outputTokens? | 终态（会话模式带累计 token） |
 | `ping` | — | 心跳保活 |
 | `error` | content | 出错（流不中断，前端提示） |
+| `subagent_started` | runId, workerAgentId, childSessionId, content（task 摘要）, startedAt | **V2.10.0 R1** 子 Agent 派发受理（每子任务独立 runId） |
+| `subagent_running` | runId, workerAgentId, childSessionId, startedAt | 子 Agent 执行开始（同 runId 串联） |
+| `subagent_completed` | runId, workerAgentId, childSessionId, startedAt, durationMs | 子 Agent 执行成功（终态） |
+| `subagent_failed` | runId, workerAgentId, childSessionId, content（失败原因）, startedAt, durationMs | 子 Agent 执行失败（终态，结果经 agent_dispatch 工具返回值照常回流） |
 
-> 兼容规则：新增字段只在末尾追加；新事件类型前端按未知类型忽略处理。
+> 兼容规则：新增字段只在末尾追加；新事件类型前端按未知类型忽略处理。子 Agent 生命周期事件仅会话模式流式链路发出（按 parentSessionId 寻址），同步对话与子会话自身流不受影响。
 
 ### 工具与审批
 
@@ -152,6 +156,7 @@
 | GET | `/document/{id}` | 详情 |
 | DELETE | `/document/{id}` | 删除（级联清向量） |
 | GET | `/search?query=&topK=` | 向量检索（相似度阈值默认 0.3，`ragHits` 语义同上） |
+| POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
 
 > 解析为异步：上传后轮询 `/documents` 至 `status=2` 再可用于 RAG 绑定。embedding 模型切换后存量文档需重建索引（v1.0 文档化方案，见 `docs/V1.0-PLAN.md`）。
 

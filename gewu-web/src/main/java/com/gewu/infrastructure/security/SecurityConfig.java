@@ -88,6 +88,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/agent/tools").permitAll()  // Agent 工具列表无需认证
                 // P8b 权限管控：Agent 定义管理与工具审批仅管理员（ROLE_ADMIN）
                 .requestMatchers("/api/settings/**").hasRole("ADMIN")
+                // V2.10.0 R2：历史 chunk 重索引为运维操作，仅管理员
+                .requestMatchers("/api/knowledge/reindex-tokens").hasRole("ADMIN")
                 .requestMatchers("/api/agent/definitions/**").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/approve").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/reject").hasRole("ADMIN")

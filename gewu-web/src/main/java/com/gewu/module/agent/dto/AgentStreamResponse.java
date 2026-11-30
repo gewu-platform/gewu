@@ -58,6 +58,23 @@ public class AgentStreamResponse {
     /** 累计输出 token（done，P8a 多轮合计） */
     private Integer outputTokens;
 
+    // ==================== V2.10.0 R1：子 Agent 生命周期事件 ====================
+
+    /** 子 Agent 生命周期事件：本次派发运行标识（每次派发独立生成） */
+    private String runId;
+
+    /** 子 Agent 生命周期事件：worker Agent 标识 */
+    private String workerAgentId;
+
+    /** 子 Agent 生命周期事件：子会话 ID（与父会话 parentSessionId 树形关联） */
+    private String childSessionId;
+
+    /** 子 Agent 生命周期事件：受理时间（epoch ms） */
+    private Long startedAt;
+
+    /** 子 Agent 生命周期事件：执行时长（completed/failed 终态携带，epoch ms 起算） */
+    private Long durationMs;
+
     public static AgentStreamResponse iteration(int iteration) {
         return AgentStreamResponse.builder().eventType("iteration").iteration(iteration).build();
     }
@@ -123,5 +140,29 @@ public class AgentStreamResponse {
 
     public static AgentStreamResponse error(String message) {
         return AgentStreamResponse.builder().eventType("error").content(message).build();
+    }
+
+    // ==================== V2.10.0 R1：子 Agent 生命周期事件 ====================
+
+    /**
+     * 子 Agent 生命周期事件（subagent_started/subagent_running/subagent_completed/subagent_failed）。
+     *
+     * <p>向后兼容：仅新增 eventType 与新增字段，既有事件载荷不变。
+     * content 复用：started/running 为 task 摘要，failed 为失败原因，completed 为空。</p>
+     *
+     * @param eventType      生命周期事件类型
+     * @param runId          本次派发运行标识（每子任务独立）
+     * @param workerAgentId  worker Agent 标识
+     * @param childSessionId 子会话 ID
+     * @param content        task 摘要 / 失败原因（可为 null）
+     * @param startedAt      受理时间（epoch ms）
+     * @param durationMs     执行时长（仅终态事件携带，非终态传 null）
+     */
+    public static AgentStreamResponse subAgentLifecycle(String eventType, String runId, String workerAgentId,
+                                                        String childSessionId, String content,
+                                                        Long startedAt, Long durationMs) {
+        return AgentStreamResponse.builder().eventType(eventType)
+                .runId(runId).workerAgentId(workerAgentId).childSessionId(childSessionId)
+                .content(content).startedAt(startedAt).durationMs(durationMs).build();
     }
 }

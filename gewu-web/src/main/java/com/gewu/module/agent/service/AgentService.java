@@ -3,6 +3,7 @@ package com.gewu.module.agent.service;
 import com.gewu.client.LangChain4jConfig;
 import com.gewu.module.agent.dispatch.DispatchContext;
 import com.gewu.module.agent.dispatch.DispatchScope;
+import com.gewu.module.agent.dispatch.SubAgentLifecyclePublisher;
 import com.gewu.module.agent.dispatch.SubAgentResult;
 import com.gewu.module.agent.dispatch.SubAgentRunner;
 import com.gewu.module.agent.definition.AgentDefinition;
@@ -74,6 +75,8 @@ public class AgentService implements SubAgentRunner {
     // P8b 编排层：RAG 检索注入（盘活 P3/P4 知识库）
     private final KnowledgeBaseService knowledgeBaseService;
     private final ContextCompactService contextCompactService;
+    // V2.10.0 R1：子 Agent 生命周期事件发布（主会话 SSE 通道）
+    private final SubAgentLifecyclePublisher lifecyclePublisher;
     /** 审批协调器（挂起等待 / 决策唤醒 / 终结落库）；依赖 executionService，在 init() 中构造 */
     private AgentApprovalWaiter approvalWaiter;
 
@@ -207,6 +210,12 @@ public class AgentService implements SubAgentRunner {
         Long parentUserId = ctx != null ? ctx.getParentUserId() : null;
         String parentSessionId = ctx != null ? ctx.getParentSessionId() : null;
         String childSessionId = java.util.UUID.randomUUID().toString();
+        // V2.10.0 R1：生命周期事件——每子任务独立 runId，受理即发 started（后续事件同 runId 串联）
+        String runId = UUID.randomUUID().toString();
+        long startedAtMs = System.currentTimeMillis();
+        lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
+                "subagent_started", runId, workerAgentId, childSessionId,
+                AgentTextUtils.truncate(task, 80), startedAtMs, null));
         chatSessionService.createSession(childSessionId, "agent", null, def.getSystemPrompt(), parentUserId);
         // 挂父会话（前端树形关联用）；无父（直连派发）则作留档型会话
         if (parentSessionId != null && !parentSessionId.isBlank()) {
@@ -225,6 +234,9 @@ public class AgentService implements SubAgentRunner {
         // 子 Agent 免审批（编排场景无人值守，同步执行无审批通道，要求审批会永久挂起）；
         // 置位 ACTIVE：子执行内再调 agent_dispatch 被 executeWithDispatch/dispatch 双层拒绝
         DispatchScope.markActive();
+        // V2.10.0 R1：子执行真正开始（会话就绪、免审批置位后）
+        lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
+                "subagent_running", runId, workerAgentId, childSessionId, null, startedAtMs, null));
         try {
             AgentResult result = executeLoop(
                     def.getConfig() != null && def.getConfig().getModelId() != null
@@ -239,9 +251,16 @@ public class AgentService implements SubAgentRunner {
                     workerAgentId, childSessionId, Boolean.FALSE, parentUserId);
             log.info("[Dispatch] 子 Agent 执行完成：worker={}, child={}, iterations={}, toolsUsed={}",
                     workerAgentId, childSessionId, result.getIterationCount(), result.getToolsUsed());
+            lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
+                    "subagent_completed", runId, workerAgentId, childSessionId, null,
+                    startedAtMs, System.currentTimeMillis() - startedAtMs));
             return new SubAgentResult(result.getFinalAnswer(), result.getIterationCount(), result.getToolsUsed());
         } catch (Exception e) {
             log.warn("[Dispatch] 子 Agent 执行失败：worker={}, {}", workerAgentId, e.getMessage());
+            lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
+                    "subagent_failed", runId, workerAgentId, childSessionId,
+                    e.getMessage() == null ? "未知异常" : e.getMessage(),
+                    startedAtMs, System.currentTimeMillis() - startedAtMs));
             throw e;
         } finally {
             DispatchScope.clearActive();
@@ -426,6 +445,14 @@ public class AgentService implements SubAgentRunner {
                                 + "，注入估算 " + finalSkillInjectTokens + " tokens", 1));
             }
             boolean sessionMode = sessionId != null && !sessionId.isBlank();
+            // V2.10.0 R1：注册子 Agent 生命周期事件监听（主会话 SSE 通道）；
+            // 发布器按会话 ID 寻址，批量派发线程池跨线程可达；流终结时注销
+            java.util.concurrent.atomic.AtomicBoolean lifecycleClosed =
+                    new java.util.concurrent.atomic.AtomicBoolean(!sessionMode);
+            AutoCloseable lifecycleListener = sessionMode
+                    ? lifecyclePublisher.register(sessionId,
+                            event -> { if (!lifecycleClosed.get()) sink.next(event); })
+                    : null;
             if (sessionMode) {
                 try {
                     // V2.8.0 R2/T2.0：压缩摘要置顶 + 跳过 compressed 消息（对齐 ConversationService T3 模式）
@@ -617,6 +644,15 @@ public class AgentService implements SubAgentRunner {
                 log.error("Agent 流式执行异常", e);
                 sink.next(AgentStreamResponse.error("执行异常：" + e.getMessage()));
                 sink.complete();
+            } finally {
+                lifecycleClosed.set(true);
+                if (lifecycleListener != null) {
+                    try {
+                        lifecycleListener.close();
+                    } catch (Exception ignore) {
+                        // 注销失败不影响主流程
+                    }
+                }
             }
         });
     }

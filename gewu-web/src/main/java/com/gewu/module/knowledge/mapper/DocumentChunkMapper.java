@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -91,6 +92,30 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
                                                         @Param("documentId") Long documentId,
                                                         @Param("threshold") double threshold,
                                                         @Param("topK") int topK);
+
+    /**
+     * V2.10.0 R2：游标分批取待回填 chunk（content_tokens IS NULL），按 id 升序。
+     * 回填后行自然退出结果集，游标推进即全量遍历。
+     */
+    @Select("SELECT id, content FROM document_chunk " +
+            "WHERE content_tokens IS NULL AND id > #{lastId} " +
+            "ORDER BY id ASC LIMIT #{limit}")
+    List<DocumentChunk> selectWithoutTokens(@Param("lastId") long lastId, @Param("limit") int limit);
+
+    /**
+     * V2.10.0 R2：回填单条 content_tokens。
+     * 带 content_tokens IS NULL 守卫：不覆盖已有 tokens 的行（不重复索引）。
+     */
+    @Update("UPDATE document_chunk SET content_tokens = #{contentTokens}, " +
+            "update_time = CURRENT_TIMESTAMP " +
+            "WHERE id = #{id} AND content_tokens IS NULL")
+    int updateContentTokens(@Param("id") Long id, @Param("contentTokens") String contentTokens);
+
+    /**
+     * V2.10.0 R2：待回填 chunk 总数
+     */
+    @Select("SELECT COUNT(*) FROM document_chunk WHERE content_tokens IS NULL")
+    long countWithoutTokens();
 
     /**
      * V2.9.0 R1 T1.1：基于 tsvector/tsquery 的 BM25 关键词召回（ts_rank_cd 排序）。
