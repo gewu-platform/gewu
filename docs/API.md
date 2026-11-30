@@ -19,6 +19,7 @@
 | 对话 | `/api/chat` | 消息收发/会话管理/压缩与模型设置（27 端点，3 个控制器） |
 | Agent | `/api/agent` | 对话（4 入口）/工具/审批/定义 CRUD |
 | 知识库 | `/api/knowledge` | 文档上传/解析/检索 |
+| 长期记忆 | `/api/memory` | 记忆条目 CRUD（V2.11.0 R4，API 先行） |
 | 监控 | `/api/monitor` | 统计/日志/模型排行/用量报表（T6） |
 | 模型配置 | `/api/settings` | Provider CRUD/激活/连通性测试（T3，仅 ADMIN） |
 | 提示词 | `/api/prompt` | 模板 list/create/execute/rollback |
@@ -121,6 +122,16 @@
 
 > 兼容规则：新增字段只在末尾追加；新事件类型前端按未知类型忽略处理。子 Agent 生命周期事件仅会话模式流式链路发出（按 parentSessionId 寻址），同步对话与子会话自身流不受影响。
 
+### 内置派发工具（agent_dispatch / agent_dispatch_batch，V2.11.0 R1 双模）
+
+同步为默认语义（与 V2.10.0 完全一致，零行为变化）；`async=true` 走 fire-and-forget：
+
+- **受理**：授权校验（allowedWorkers/深度防护）同步完成后，任务入独立线程池执行并写入 `task_runtime`（状态 queued→running→completed/failed），立即返回 `runId`；四态生命周期事件（`subagent_started/running/completed/failed`）与 task_runtime 同 runId 串联，主会话 SSE 流照常推送。
+- **认领**：父 Agent 下一轮工具循环可调用 `task_status(runId)`（查询状态/耗时/失败原因，可轮询）与 `task_result(runId)`（completed 返回结果摘要；failed 返回原因；未完成提示等待）。两个工具只读 task_runtime，SAFE 风险级，需在 Agent 定义 tool_ids 中勾选。
+- **重启恢复**（T1.4）：应用启动时扫描 `task_runtime` 中 running 孤儿统一标记 `failed` + `errorMsg='server restart'`（简版恢复，不做断点续跑）。
+
+> 同步/异步行为差异：同步派发的工具返回值就是子 Agent 执行结果（阻塞至完成）；异步派发返回受理回执（runId + 认领指引），结果需经 `task_result` 认领或消费 SSE 生命周期事件获取，本会话工具循环不阻塞。
+
 ### 工具与审批
 
 | 方法 | 路径 | 说明 |
@@ -159,6 +170,22 @@
 | POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
 
 > 解析为异步：上传后轮询 `/documents` 至 `status=2` 再可用于 RAG 绑定。embedding 模型切换后存量文档需重建索引（v1.0 文档化方案，见 `docs/V1.0-PLAN.md`）。
+
+---
+
+## 长期记忆（/api/memory，V2.11.0 R4）
+
+> 全部端点需认证，userId 从 SecurityContext 解析（不信任请求体）。API 先行，管理 UI 随后续前端批次。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/entries` | 手动新增。body：`{content, category, agentId?, sessionId?}`，`category=fact\|preference\|decision`（缺省 fact）；`source` 服务端固定 `manual`。返回条目（`embeddingStatus=pending`），向量后台异步重算 |
+| GET | `/entries?category=&enabled=` | 本人记忆列表（可选过滤），按 createTime 倒序；不返回 embedding 大字段 |
+| DELETE | `/entries/{id}` | 删除本人条目（非本人返回 404） |
+
+- 检索为内部能力（非公开端点）：`MemoryService.search(userId, query, agentId?, topN)` = 关键词路（jieba 分词 `ILIKE` OR + 7 天半衰时间衰减）+ 向量路（pgvector 余弦，阈值默认 0.2），两路 RRF(k=60) 融合；嵌入服务 401 时向量路降级空集。
+- 会话开始（AgentService P8a 会话记忆注入点附近，仅首条消息）注入 Top-5 记忆正文，预算 ≤800 字，仅存在 enabled 记忆时注入。
+- `source=auto`（会话结束 LLM 摘要抽取）本批次仅预留枚举，未实现，不接收外部传入。
 
 ---
 

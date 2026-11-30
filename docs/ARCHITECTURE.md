@@ -23,6 +23,7 @@ gewu/
 │           ├── chat/            会话/消息/多模态对话/SSE → monitor, user
 │           ├── agent/           编排核心（见「Agent 编排核心」）
 │           ├── knowledge/       知识库（上传/解析/向量检索）→ setting
+│           ├── memory/          长期记忆（V2.11.0 R4：双路检索/注入）→ knowledge, setting
 │           ├── monitor/         监控 + 用量报表 + 配额（T6）→ user
 │           ├── audit/           审计日志（V2.4.0 C2，横切关注点，零业务模块依赖）
 │           ├── setting/         模型配置中心（T3）+ 技能库（V2.0.0）
@@ -39,11 +40,12 @@ gewu/
 ### 模块依赖矩阵（2026-11-03 重构后，零循环）
 
 ```
-agent     → chat, knowledge, monitor
+agent     → chat, knowledge, memory, monitor
 audit     → (独立)
 auth      → user
 chat      → monitor, user
 knowledge → setting
+memory    → knowledge(仅 RRF/分词工具类), setting(嵌入服务)
 mcp       → agent
 monitor   → user
 plugin    → mcp
@@ -75,7 +77,8 @@ module/agent/
 │                 AgentApprovalWaiter（审批挂起/唤醒）
 │                 AgentExecutionService（checkpoint 持久化）
 ├── dispatch/     派发契约（SubAgentRunner 接口 / DispatchContext / DispatchScope /
-│                 SubAgentResult）—— tools 与 service 的解耦点
+│                 SubAgentResult）与异步派发（AsyncTaskDispatcher / TaskRuntimeService /
+│                 TaskRuntimeRecovery，V2.11.0 R1）—— tools 与 service 的解耦点
 ├── tools/        工具实现（@Tool 注解，**必须在此包**，见下方陷阱说明）+ ToolRegistry
 │                 + ToolRisk / SandboxPolicy（风险与执行策略）
 ├── sandbox/      进程级沙箱（SandboxRunner / SandboxWorker / SandboxAdapter 及实现）
@@ -121,6 +124,34 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 1. **SSE 直写**：`SseEmitter` 在 boundedElastic 后台线程逐事件 `send`——返回 Flux 会被 MVC 整体缓冲（实测一次性冲出），不得回退。
 2. **深度思考压制**：`LangChain4jConfig.thinkingDisabledParams()` 针对火山 doubao-seed 的思考参数压制，工厂重构必须保留。
 3. **事件契约向后兼容**：新字段只在末尾追加，前端按未知事件类型忽略。
+
+## 异步派发与通用任务运行时（V2.11.0 R1）
+
+新能力：子 Agent 派发从「同步阻塞」扩展为「同步（默认，语义零改变）+ 异步（可选）」双模。
+取舍记录：不引消息队列（进程内线程池 + 表留档够用）；不做多层递归编排；不做断点续跑（完整恢复列候选）。
+
+```
+agent_dispatch / agent_dispatch_batch（async=true）
+      │  授权校验同步完成（allowedWorkers/深度防护，非法派发不入队）
+      ▼
+AsyncTaskDispatcher（dispatch 包，独立线程池 4 线程 daemon + 无界队列）
+  ├─ 受理即写 task_runtime（queued，runId=UUID）→ 立即返回 runId 给父 Agent
+  └─ 池内执行：markRunning → SubAgentRunner.runSubAgent(worker, task, ctx, runId)
+       │                            │
+       │                            └─ 四态生命周期事件照常发布（V2.10.0 R1）
+       │                               事件 runId ≡ task_runtime.runId（同键串联）
+       └─ markCompleted(resultDigest) / markFailed(errorMsg)
+
+父 Agent 下一轮工具循环：task_status(runId) 轮询 / task_result(runId) 认领（TaskQueryTool，只读 SAFE）
+启动监听：TaskRuntimeRecovery（ApplicationReadyEvent）→ running 孤儿标记 failed('server restart')
+```
+
+**关键设计约束**：
+
+1. **同步默认零改变**：`SubAgentRunner` 新增 4 参重载（外部 runId），3 参默认实现委托（内部生成 runId）；AgentService 覆盖 4 参，runId 为空时行为与 V2.10.0 完全一致。
+2. **解耦点沿用**：`TaskRuntimeService`（task_runtime 状态机/认领查询/孤儿恢复）放在 dispatch 包而非 service 包——task_status/task_result 工具（tools 包）需查询它，tools → service 会重建包级循环。
+3. **旁路留档**：task_runtime 读写失败仅告警不阻断派发主链路（对齐 workflow_runtime 旁路语义）。
+4. **表**：`task_runtime`（迁移 `V7__task_runtime.sql` + init.sql 双轨同步；数据模型表见下）；状态机 queued→running→completed/failed，终态不可迁移，cancelled 为 R2 调度器预留。
 
 ## 工作流引擎（V2.9.0 R2）
 
@@ -184,7 +215,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 **新建会话 pending 交互（V2.8.1 ④，前端）**：点击「新建会话」仅置本地 pending 态（不调创建接口、不入库、不出现在会话列表）；首条消息发送时真实创建全新会话（fresh create，不复用已有活跃会话）并设置默认名 New Session；切换到其他会话时 pending 静默丢弃（无 DB 副作用）。
 
-## 数据模型（PostgreSQL + pgvector，18 表）
+## 数据模型（PostgreSQL + pgvector，20 表）
 
 | 表 | 说明 |
 |---|---|
@@ -193,11 +224,22 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 | `token_usage` | token 计量（报表主数据源为 llm_call_log，此表保留对账） |
 | `llm_call_log` | LLM 调用日志（user_id/template_name/tokens/cost/latency，T6 聚合源） |
 | `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 pgvector 向量列 + V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引） |
+| `memory_entry` | 长期记忆（V2.11.0 R4，迁移 V8；fact/preference/decision，pgvector(2048) 可空 + embedding_status，enabled 过滤） |
+| `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责） |
 | `llm_provider` | 模型配置中心（chat|embedding 双类型，AES 密文，激活唯一部分索引） |
 | `prompt_template` | 提示词模板（版本化） |
 | `agent_definition` 等 | Agent 定义持久化（运行时内存注册中心为主） |
 
 初始化：`database/gewu-init.sql` 单文件真相源，幂等重跑 0 ERROR；升级只跑该 SQL。
+
+## 长期记忆（V2.11.0 R4，module/memory）
+
+- **存储**：`memory_entry`（迁移 `V8__memory_entry.sql` + init.sql 双轨同步），用户维度、agentId 可空（null=全局记忆），category=fact/preference/decision，source=manual/auto（auto 仅预留），enabled 过滤。
+- **检索双路**：关键词路 jieba 分词 `ILIKE` OR，命中词数 × 时间衰减（7 天半衰，新条目权重略高）；向量路 query 嵌入 → `MemoryEntryMapper.searchSimilarInMemory`（pgvector 余弦，阈值默认 `gewu.memory.similarity-threshold:0.2`）。两路各取 topN×2 候选，复用 `ReciprocalRankFusion`（k=60）融合取 topN。
+- **异常隔离**：与知识库 `hybridSearch` 同款——嵌入服务 HTTP 401（未充值）/超时等异常使向量路降级空集，关键词路照常；反向亦然。
+- **异步重算**：`memoryExecutor`（轻量池 1~2 线程）在条目增/改后重算 embedding；失败标 `failed` 不阻断主流程，删除即物理移除无重算对象。
+- **注入**：`AgentService.chatStream` 的 P8a 会话记忆注入点附近，仅会话首条消息调用 `MemoryService.search(userId, 首条消息, topN=5)`，格式化追加 systemPrompt，预算 ≤800 字（超出截断），无 enabled 记忆不注入。
+- **API**：`/api/memory/entries` POST/GET/DELETE 先行；管理 UI 与自动沉淀（source=auto）随后续批次。
 
 ## 安全模型
 
@@ -347,14 +389,14 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 | 文件 | 角色 | 说明 |
 |---|---|---|
-| `database/gewu-init.sql` | **全量快照** | 建库真相源，含**所有迁移产物**（当前 18 张表）；Docker compose 与空库初始化用它，一次建全 |
+| `database/gewu-init.sql` | **全量快照** | 建库真相源，含**所有迁移产物**（当前 20 张表）；Docker compose 与空库初始化用它，一次建全 |
 | `database/migrations/V{n}__*.sql` | **增量历史** | 已有库的升级路径；`baseline-version=1` 后只应用增量 |
 
 **同步规则（必守）**：每次新增迁移后，**必须同步更新 `init.sql`**，保持快照完整。
 否则新库必须依赖 Flyway 跑完才有完整结构——这是依赖启动顺序的隐性坑。
 两边都使用 `IF NOT EXISTS`，重复执行安全。
 
-- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），18 表全量幂等
+- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），20 表全量幂等
 - `database/migrations/V{n}__*.sql`：**Flyway 增量**，只管 V2+ 变更（与 init.sql 同目录）
 
 `baseline-on-migrate=true` + `baseline-version=1`：已有库首次启动打基线，仅应用增量；
