@@ -109,6 +109,7 @@ services:
       # V2.5.0 M1.1.1：文件本体已改存 MinIO，原 uploads 挂载废弃
       # V2.3.0：迁移文件只读挂载（免重建镜像即可更新增量 SQL；镜像内已内置一份兜底）
       - ./database/migrations:/app/database/migrations:ro
+      - ./database/workflows:/app/database/workflows:ro
       # 公共 Skill 库：宿主机 skills 目录只读挂载进容器（容器内扫描 /app/skills；
       # 宿主机路径在 .env 的 GEWU_SKILLS_DIR_HOST 配置，Windows/Linux 按部署平台填写）
       - ${GEWU_SKILLS_DIR_HOST:?请在 .env 设置 GEWU_SKILLS_DIR_HOST}:/app/skills:ro
