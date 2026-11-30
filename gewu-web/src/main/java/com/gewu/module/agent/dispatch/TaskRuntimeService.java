@@ -1,0 +1,214 @@
+package com.gewu.module.agent.dispatch;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.gewu.module.agent.entity.TaskRuntimeEntity;
+import com.gewu.module.agent.mapper.TaskRuntimeMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 通用任务运行时服务（V2.11.0 R1 T1.1/T1.4）。
+ *
+ * <p>职责：task_runtime 状态机迁移 + 认领查询 + 重启孤儿恢复。
+ * 状态机：{@code queued → running → completed/failed}（终态不可再迁移；
+ * cancelled 为 R2 调度器预留，本版本不产生）。</p>
+ *
+ * <p>设计约束：留档写入失败只告警不阻断派发主链路（旁路留档，对齐
+ * workflow_runtime 的旁路失败不阻断语义）；调用方无需感知。</p>
+ *
+ * <p>包位置说明：本类落在 dispatch 包（tools 与 service 的解耦点）而非 service 包——
+ * task_status/task_result 工具（tools 包）需查询本服务，而 service → tools 已是既有
+ * 依赖方向，tools → service 会重建包级循环（同 SubAgentRunner 的解环逻辑）。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TaskRuntimeService {
+
+    public static final String TYPE_SUBAGENT = "subagent";
+    public static final String TYPE_WORKFLOW = "workflow";
+
+    public static final String STATUS_QUEUED = "queued";
+    public static final String STATUS_RUNNING = "running";
+    public static final String STATUS_COMPLETED = "completed";
+    public static final String STATUS_FAILED = "failed";
+    public static final String STATUS_CANCELLED = "cancelled";
+
+    /** 载荷/结果摘要截断长度（对齐 workflow_runtime_node.output_json 截断 2000 的既有约定） */
+    public static final int DIGEST_MAX_CHARS = 2000;
+
+    private final TaskRuntimeMapper taskRuntimeMapper;
+
+    // ==================== 状态机迁移 ====================
+
+    /**
+     * 受理登记：异步派发时在提交线程池前落一行 queued。
+     * 落库失败仅告警不抛出（旁路留档不得阻断派发主链路）。
+     *
+     * @return 是否落库成功（false = 表缺失/DB 异常，调用方继续执行只是无留档）
+     */
+    public boolean recordQueued(String runId, String taskType, String workerAgentId,
+                                String parentSessionId, String payloadDigest) {
+        try {
+            TaskRuntimeEntity e = new TaskRuntimeEntity();
+            e.setRunId(runId);
+            e.setTaskType(taskType == null || taskType.isBlank() ? TYPE_SUBAGENT : taskType);
+            e.setStatus(STATUS_QUEUED);
+            e.setWorkerAgentId(workerAgentId);
+            e.setParentSessionId(parentSessionId);
+            e.setPayloadDigest(truncate(payloadDigest));
+            taskRuntimeMapper.insert(e);
+            return true;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 受理登记失败（不阻断派发）：runId={}, err={}", runId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * queued → running（执行真正开始时调用；幂等：终态行不再迁移）。
+     */
+    public boolean markRunning(String runId) {
+        return transitionToRunning(runId, LocalDateTime.now());
+    }
+
+    /** visible for testing：可注入时间 */
+    boolean transitionToRunning(String runId, LocalDateTime now) {
+        try {
+            return taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getRunId, runId)
+                    .eq(TaskRuntimeEntity::getStatus, STATUS_QUEUED)
+                    .set(TaskRuntimeEntity::getStatus, STATUS_RUNNING)
+                    .set(TaskRuntimeEntity::getStartedAt, now)) > 0;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] running 迁移失败：runId={}, err={}", runId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * running → completed，写入结果摘要与耗时。
+     */
+    public boolean markCompleted(String runId, String resultDigest, Long durationMs) {
+        try {
+            return taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getRunId, runId)
+                    .eq(TaskRuntimeEntity::getStatus, STATUS_RUNNING)
+                    .set(TaskRuntimeEntity::getStatus, STATUS_COMPLETED)
+                    .set(TaskRuntimeEntity::getResultDigest, truncate(resultDigest))
+                    .set(TaskRuntimeEntity::getEndedAt, LocalDateTime.now())
+                    .set(durationMs != null, TaskRuntimeEntity::getDurationMs, durationMs)) > 0;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] completed 迁移失败：runId={}, err={}", runId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * running → failed，写入失败原因与耗时。
+     */
+    public boolean markFailed(String runId, String errorMsg, Long durationMs) {
+        return markFailed(runId, errorMsg, durationMs, LocalDateTime.now());
+    }
+
+    /** visible for testing：可注入时间 */
+    boolean markFailed(String runId, String errorMsg, Long durationMs, LocalDateTime endedAt) {
+        try {
+            return taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getRunId, runId)
+                    .eq(TaskRuntimeEntity::getStatus, STATUS_RUNNING)
+                    .set(TaskRuntimeEntity::getStatus, STATUS_FAILED)
+                    .set(TaskRuntimeEntity::getErrorMsg, truncate(errorMsg))
+                    .set(TaskRuntimeEntity::getEndedAt, endedAt)
+                    .set(durationMs != null, TaskRuntimeEntity::getDurationMs, durationMs)) > 0;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] failed 迁移失败：runId={}, err={}", runId, e.getMessage());
+            return false;
+        }
+    }
+
+    // ==================== T1.3 结果认领查询 ====================
+
+    /** 按 runId 查单行（认领入口；不存在返回 null） */
+    public TaskRuntimeEntity getByRunId(String runId) {
+        if (runId == null || runId.isBlank()) {
+            return null;
+        }
+        try {
+            return taskRuntimeMapper.selectOne(new LambdaQueryWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getRunId, runId));
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 认领查询失败：runId={}, err={}", runId, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 状态过滤查询（task_status 的 status 过滤；留档不可用时降级为 NOT_AVAILABLE 语义）。
+     */
+    public List<TaskRuntimeEntity> listByStatus(String status) {
+        try {
+            return taskRuntimeMapper.selectList(new LambdaQueryWrapper<TaskRuntimeEntity>()
+                    .eq(status != null && !status.isBlank(), TaskRuntimeEntity::getStatus, status)
+                    .orderByDesc(TaskRuntimeEntity::getId)
+                    .last("LIMIT 50"));
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 状态查询失败（降级为空）：status={}, err={}", status, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** running 状态全量行（T1.4 孤儿扫描源） */
+    public List<TaskRuntimeEntity> listRunning() {
+        try {
+            return taskRuntimeMapper.selectList(new LambdaQueryWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getStatus, STATUS_RUNNING));
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] running 扫描失败：err={}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    // ==================== T1.4 重启恢复 ====================
+
+    /**
+     * 重启恢复：扫描 running 状态孤儿任务（应用实例启动前遗留）标记 failed + errorMsg='server restart'。
+     *
+     * <p>幂等：仅迁移 status=running 的行，重复调用无副作用；恢复失败仅告警不影响应用启动。</p>
+     *
+     * @return 恢复（标记 failed）的行数
+     */
+    public int recoverOrphansOnStartup() {
+        return recoverOrphans("server restart", LocalDateTime.now());
+    }
+
+    /** visible for testing：可注入错误文案与时间 */
+    int recoverOrphans(String errorMsg, LocalDateTime endedAt) {
+        try {
+            int n = taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
+                    .eq(TaskRuntimeEntity::getStatus, STATUS_RUNNING)
+                    .set(TaskRuntimeEntity::getStatus, STATUS_FAILED)
+                    .set(TaskRuntimeEntity::getErrorMsg, errorMsg)
+                    .set(TaskRuntimeEntity::getEndedAt, endedAt));
+            if (n > 0) {
+                log.warn("[TaskRuntime] 重启恢复：{} 个 running 孤儿任务已标记 failed（{}）", n, errorMsg);
+            }
+            return n;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 重启恢复失败（不影响应用启动）：err={}", e.getMessage());
+            return 0;
+        }
+    }
+
+    private static String truncate(String s) {
+        if (s == null) {
+            return null;
+        }
+        return s.length() <= DIGEST_MAX_CHARS ? s : s.substring(0, DIGEST_MAX_CHARS);
+    }
+}

@@ -13,6 +13,7 @@ import com.gewu.module.chat.service.TokenUsageService;
 import com.gewu.module.chat.service.ContextCompactService;
 import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import com.gewu.module.memory.service.MemoryService;
 import com.gewu.module.agent.dto.AgentStreamResponse;
 import com.gewu.module.agent.gateway.ToolApprovalGateway;
 import com.gewu.module.agent.registry.AgentRegistry;
@@ -75,6 +76,8 @@ public class AgentService implements SubAgentRunner {
     // P8b 编排层：RAG 检索注入（盘活 P3/P4 知识库）
     private final KnowledgeBaseService knowledgeBaseService;
     private final ContextCompactService contextCompactService;
+    // V2.11.0 R4/T4.3：跨会话长期记忆注入（P8a 会话记忆之后，仅会话首条消息）
+    private final MemoryService memoryService;
     // V2.10.0 R1：子 Agent 生命周期事件发布（主会话 SSE 通道）
     private final SubAgentLifecyclePublisher lifecyclePublisher;
     /** 审批协调器（挂起等待 / 决策唤醒 / 终结落库）；依赖 executionService，在 init() 中构造 */
@@ -195,6 +198,17 @@ public class AgentService implements SubAgentRunner {
      */
     @Override
     public SubAgentResult runSubAgent(String workerAgentId, String task, DispatchContext ctx) {
+        // 同步派发（默认语义，V2.11.0 R1 零改变）：runId 内部生成
+        return runSubAgent(workerAgentId, task, ctx, null);
+    }
+
+    /**
+     * V2.11.0 R1 T1.2：支持外部传入 runId 的派发入口——异步派发（AsyncTaskDispatcher）
+     * 先写 task_runtime 再提交执行，生命周期事件必须与运行时表同 runId 串联；
+     * runId 为空时内部生成（同步语义不变）。
+     */
+    @Override
+    public SubAgentResult runSubAgent(String workerAgentId, String task, DispatchContext ctx, String providedRunId) {
         AgentDefinition def = agentRegistry.get(workerAgentId);
         if (def == null) {
             throw new IllegalArgumentException("子 Agent 不存在: " + workerAgentId);
@@ -210,8 +224,10 @@ public class AgentService implements SubAgentRunner {
         Long parentUserId = ctx != null ? ctx.getParentUserId() : null;
         String parentSessionId = ctx != null ? ctx.getParentSessionId() : null;
         String childSessionId = java.util.UUID.randomUUID().toString();
-        // V2.10.0 R1：生命周期事件——每子任务独立 runId，受理即发 started（后续事件同 runId 串联）
-        String runId = UUID.randomUUID().toString();
+        // V2.10.0 R1：生命周期事件——受理即发 started（后续事件同 runId 串联）；
+        // V2.11.0 R1：异步派发传入的 runId 直接复用（与 task_runtime 同值），同步路径内部生成
+        String runId = providedRunId != null && !providedRunId.isBlank()
+                ? providedRunId : UUID.randomUUID().toString();
         long startedAtMs = System.currentTimeMillis();
         lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
                 "subagent_started", runId, workerAgentId, childSessionId,
@@ -454,6 +470,7 @@ public class AgentService implements SubAgentRunner {
                             event -> { if (!lifecycleClosed.get()) sink.next(event); })
                     : null;
             if (sessionMode) {
+                List<com.gewu.module.chat.entity.ChatMessage> history = List.of();
                 try {
                     // V2.8.0 R2/T2.0：压缩摘要置顶 + 跳过 compressed 消息（对齐 ConversationService T3 模式）
                     com.gewu.module.chat.entity.ChatSession sessionEntity = chatSessionService.getSession(sessionId);
@@ -461,8 +478,8 @@ public class AgentService implements SubAgentRunner {
                             && !sessionEntity.getContextSummary().isBlank()) {
                         messages.add(SystemMessage.from("【早前对话摘要】\n" + sessionEntity.getContextSummary()));
                     }
-                    for (com.gewu.module.chat.entity.ChatMessage entity
-                            : chatMessageService.getMessagesBySessionId(sessionId)) {
+                    history = chatMessageService.getMessagesBySessionId(sessionId);
+                    for (com.gewu.module.chat.entity.ChatMessage entity : history) {
                         if (entity.getCompressed() != null && entity.getCompressed() == 1) {
                             continue; // V2.8.0 R2/T2.0：已并入摘要的消息不进 LLM 上下文
                         }
@@ -474,6 +491,23 @@ public class AgentService implements SubAgentRunner {
                     }
                 } catch (Exception e) {
                     log.warn("会话历史加载失败（继续无历史执行）：sessionId={}, err={}", sessionId, e.getMessage());
+                }
+
+                // V2.11.0 R4/T4.3：会话开始（无历史消息）时注入长期记忆 Top-5，预算 ≤800 字。
+                // 失败降级继续；仅当存在 enabled 记忆时由 MemoryService 返回非空上下文。
+                if (history.isEmpty()) {
+                    try {
+                        String memoryContext = memoryService.buildInjectionContext(
+                                userId, userMessage, finalAgentId, MemoryService.INJECT_TOP_N,
+                                MemoryService.INJECT_MAX_CHARS);
+                        if (memoryContext != null) {
+                            messages.add(SystemMessage.from(memoryContext));
+                            log.info("[R4/T4.3] 长期记忆注入：sessionId={}, agent={}, chars={}",
+                                    sessionId, finalAgentId, memoryContext.length());
+                        }
+                    } catch (Exception e) {
+                        log.warn("长期记忆注入失败（降级继续）：sessionId={}, err={}", sessionId, e.getMessage());
+                    }
                 }
             }
             messages.add(UserMessage.from(userMessage));

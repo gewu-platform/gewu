@@ -1,5 +1,6 @@
 package com.gewu.module.agent.tools;
 
+import com.gewu.module.agent.dispatch.AsyncTaskDispatcher;
 import com.gewu.module.agent.dispatch.DispatchContext;
 import com.gewu.module.agent.dispatch.DispatchScope;
 import com.gewu.module.agent.dispatch.SubAgentRunner;
@@ -27,6 +28,10 @@ import java.util.concurrent.TimeUnit;
  * ThreadLocal 每线程独立，worker 线程内再派发同样被拒）；② 仅 master 会话
  * 携带派发上下文；③ 每个 worker 必须在 allowedWorkers 清单内；④ worker 非
  * master 且启用（runSubAgent 内校验），子 Agent 强制免审批。</p>
+ *
+ * <p>V2.11.0 R1 T1.2：新增 {@code async} 可选参数（默认 false 保持同步聚合语义）——
+ * async=true 时每个子任务独立受理入队（各自 runId、各自 task_runtime 留档），
+ * 立即返回受理清单不等待执行；进度与结果用 task_status/task_result 逐个查询认领。</p>
  */
 @Slf4j
 @Component
@@ -35,13 +40,17 @@ public class AgentDispatchBatchTool {
 
     private final SubAgentRunner subAgentRunner;
 
+    private final AsyncTaskDispatcher asyncTaskDispatcher;
+
     @Tool(name = "agent_dispatch_batch",
-            value = "并行派发多个任务给多个子 Agent，同一批内并发执行，全部完成后聚合返回各自结果。适合多个独立子任务需要同时推进的场景；单个任务请用 agent_dispatch。workerAgentIds 与 tasks 一一对应、数量一致。")
+            value = "并行派发多个任务给多个子 Agent，同一批内并发执行，全部完成后聚合返回各自结果。适合多个独立子任务需要同时推进的场景；单个任务请用 agent_dispatch。workerAgentIds 与 tasks 一一对应、数量一致。默认同步等待全部完成；async=true 时立即受理返回各子任务的 runId 清单（不等待），随后用 task_status/task_result 逐个查询与认领。")
     public String dispatchBatch(
             @P("子 Agent 标识列表，逗号分隔（如 worker-a,worker-b,worker-c）")
             String workerAgentIds,
             @P("任务描述列表，用竖线 | 分隔，顺序与 workerAgentIds 一一对应；每个任务自包含且目标明确")
-            String tasks) {
+            String tasks,
+            @P(value = "是否异步派发：true=立即返回每个子任务的 runId 后台执行（结果用 task_status/task_result 认领）；缺省 false 同步等待聚合结果", required = false)
+            boolean async) {
         // 1. 深度防护：子 Agent 执行中不允许再派发（编排树仅一层）
         if (DispatchScope.isActive()) {
             log.warn("[agent_dispatch_batch] 深度防护触发：子执行中再派发被拒");
@@ -70,6 +79,20 @@ public class AgentDispatchBatchTool {
             if (!allowed.contains(w)) {
                 return "[agent_dispatch_batch] 拒绝：子 Agent [" + w + "] 不在 allowedWorkers 清单内（可用: " + allowed + "）";
             }
+        }
+        // V2.11.0 R1 T1.2：异步派发——每个子任务独立受理（各自 runId + task_runtime 留档），
+        // 立即返回受理清单；授权校验已在上方同步完成，非法派发不会入队。
+        if (async) {
+            StringBuilder accepted = new StringBuilder("[agent_dispatch_batch] 已异步受理 ")
+                    .append(workers.size()).append(" 个子任务：");
+            for (int i = 0; i < workers.size(); i++) {
+                String runId = asyncTaskDispatcher.submit(workers.get(i), taskList.get(i), ctx);
+                accepted.append("\n【").append(workers.get(i)).append("】runId=").append(runId);
+            }
+            accepted.append("\n任务已提交独立线程池后台执行，本会话不被阻塞；")
+                    .append("可用 task_status(runId) 查询进度、task_result(runId) 逐个认领结果。");
+            log.info("[agent_dispatch_batch] 异步批量受理：{} 个子任务", workers.size());
+            return accepted.toString();
         }
         // 5. 并行执行（线程数收敛：min(workers, 4)，避免子执行资源挤兑）
         int poolSize = Math.min(workers.size(), 4);

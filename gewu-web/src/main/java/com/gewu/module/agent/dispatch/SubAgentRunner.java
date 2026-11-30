@@ -33,4 +33,15 @@ public interface SubAgentRunner {
      * @throws IllegalArgumentException worker 不存在 / 是 master / 未启用等可预期拒绝
      */
     SubAgentResult runSubAgent(String workerAgentId, String task, DispatchContext ctx);
+
+    /**
+     * V2.11.0 R1 T1.2：带预生成 runId 的派发重载——异步派发先写 task_runtime（runId 即认领句柄）
+     * 再提交执行，生命周期事件必须与运行时表同 runId 串联。同步路径不受影响。
+     *
+     * <p>默认实现忽略 runId、委托 3 参版本（保持既有语义）；AgentService 覆盖本方法：
+     * runId 非空时直接复用，为空时内部生成（同步行为不变）。</p>
+     */
+    default SubAgentResult runSubAgent(String workerAgentId, String task, DispatchContext ctx, String runId) {
+        return runSubAgent(workerAgentId, task, ctx);
+    }
 }

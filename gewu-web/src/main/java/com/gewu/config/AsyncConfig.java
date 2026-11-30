@@ -12,7 +12,8 @@ import java.util.concurrent.ThreadPoolExecutor;
  * 异步执行器配置
  *
  * knowledgeExecutor：知识库索引（既有 @Async 引用，此前无 bean 定义走 fallback）；
- * monitorExecutor：LLM 调用日志异步落库（P6）。
+ * monitorExecutor：LLM 调用日志异步落库（P6）；
+ * memoryExecutor：V2.11.0 R4 长期记忆 embedding 异步重算（轻量池，401 时标 failed 不阻断）。
  */
 @Configuration
 @EnableAsync
@@ -25,6 +26,18 @@ public class AsyncConfig {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(200);
         executor.setThreadNamePrefix("kb-index-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
+    @Bean("memoryExecutor")
+    public Executor memoryExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("memory-emb-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;
