@@ -5,6 +5,7 @@ import com.gewu.module.schedule.entity.ScheduleEntity;
 import com.gewu.module.schedule.mapper.ScheduleMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.support.CronExpression;
@@ -52,6 +53,7 @@ public class ScheduleService implements DisposableBean {
     /** 可注入时钟（测试用）；生产为系统默认时区 */
     private final ZoneId zone;
 
+    @Autowired
     public ScheduleService(ScheduleMapper scheduleMapper, ScheduleExecutionService executionService) {
         this(scheduleMapper, executionService,
                 Executors.newSingleThreadScheduledExecutor(r -> {

@@ -2,6 +2,7 @@ package com.gewu.module.agent.dispatch;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -39,6 +40,7 @@ public class AsyncTaskDispatcher implements DisposableBean {
     private final TaskRuntimeService taskRuntimeService;
     private final Executor executor;
 
+    @Autowired
     public AsyncTaskDispatcher(SubAgentRunner subAgentRunner, TaskRuntimeService taskRuntimeService) {
         this(subAgentRunner, taskRuntimeService, defaultExecutor());
     }
