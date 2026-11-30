@@ -164,6 +164,10 @@ gewu:
       capacity: ${GEWU_RATELIMIT_DEFAULT_CAPACITY:60}
       refill-per-second: ${GEWU_RATELIMIT_DEFAULT_REFILL:5}
     idle-evict-seconds: ${GEWU_RATELIMIT_IDLE_EVICT_SECONDS:600}
+  # V2.9.0 R1 T1.3：知识检索 rerank 精排开关（默认关闭；验证通过后置 true）
+  knowledge:
+    rerank:
+      enabled: ${GEWU_KNOWLEDGE_RERANK_ENABLED:false}
   # 工具执行策略（direct=直执行 / sandbox=沙箱 / disabled=禁用）
   # 注意：策略=sandbox 且沙箱运行时不可用时按 fail-closed 拒绝执行（不静默直执行）
   sandbox:

@@ -106,6 +106,11 @@ cp .env.example .env
 vi .env   # 必改：GEWU_DB_PASSWORD、GEWU_JWT_SECRET
 ```
 
+> V2.9.0 R1 混合召回：`GEWU_KNOWLEDGE_RERANK_ENABLED` 默认 false（仅 RRF 融合）。
+> 需要精排时需通过模型配置 API（当前前端仅有 chat/embedding 选项）写入 provider_type=rerank、
+> vendor=aliyun 或 zhipu 的配置及 API Key，再将此开关置 true；
+> 供应商不可达或 3s 超时会自动降级为 RRF 原序。
+
 生成随机密钥（二选一）：
 
 ```bash

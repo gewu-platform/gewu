@@ -35,6 +35,11 @@ public class DocumentChunk {
     private String content;
 
     /**
+     * V2.9.0 R1 T1.1：jieba 分词后的文本（空格分隔），BM25 全文索引列
+     */
+    private String contentTokens;
+
+    /**
      * 分块序号（从 0 开始）
      */
     private Integer chunkIndex;

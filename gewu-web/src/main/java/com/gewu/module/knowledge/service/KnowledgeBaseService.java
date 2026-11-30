@@ -8,6 +8,9 @@ import com.gewu.module.knowledge.entity.DocumentChunk;
 import com.gewu.module.knowledge.entity.KnowledgeDocument;
 import com.gewu.module.knowledge.mapper.DocumentChunkMapper;
 import com.gewu.module.knowledge.mapper.KnowledgeDocumentMapper;
+import com.gewu.module.knowledge.rerank.RerankService;
+import com.gewu.module.knowledge.search.ChineseTokenizer;
+import com.gewu.module.knowledge.search.ReciprocalRankFusion;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +45,8 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     private final KnowledgeIndexingService indexingService;
     /** V2.5.0 M1.1.1：文件统一存 MinIO；库表仅存 object key */
     private final FileStorage fileStorage;
+    /** V2.9.0 R1 T1.3：融合后精排（关闭/失败时原序返回） */
+    private final RerankService rerankService;
 
     private static final int TOP_K = 5;
 
@@ -96,39 +101,91 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         return doc;
     }
 
+    /**
+     * V2.9.0 R1 T1.2：全库检索入口（签名不变，内部改走混合召回 + 精排）
+     */
     public List<KnowledgeSearchResult> search(String query, int topK) {
-        log.info("Knowledge search: {}", query);
-        Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
-        String queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
-        int limit = topK > 0 ? topK : TOP_K;
-        List<KnowledgeSearchResult> results =
-                chunkMapper.searchSimilar(queryVecLiteral, similarityThreshold, limit);
-        if (results.isEmpty()) {
-            // 无命中时记录最高相似度，便于校准阈值
-            List<KnowledgeSearchResult> probe =
-                    chunkMapper.searchSimilar(queryVecLiteral, 0.0, 1);
-            if (!probe.isEmpty()) {
-                log.warn("Search '{}' 0 hits at threshold {}, best similarity = {}",
-                        query, similarityThreshold, probe.get(0).getSimilarity());
-            }
-        }
-        return results;
+        return hybridSearch(query, null, topK);
     }
 
     /**
-     * P8b：限定单文档内的相似度检索（编排层 RAG 注入用）
-     * 复用 search 的嵌入逻辑，SQL 层加 document_id 过滤，阈值放宽至配置值的 60%
-     * （限库内检索命中面更小，阈值过严会导致编排层无米下锅）
+     * P8b：限定单文档内的检索（编排层 RAG 注入用），签名不变，内部改走混合召回。
+     * 向量阈值仍按原逻辑放宽至配置值的 60%（限库内命中面更小）。
      */
     public List<KnowledgeSearchResult> searchByDocument(String query, Long documentId, int topK) {
-        log.info("Knowledge search in doc {}: {}", documentId, query);
-        Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
-        String queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
-        double threshold = Math.max(0.1, similarityThreshold * 0.6);
-        List<KnowledgeSearchResult> results =
-                chunkMapper.searchSimilarInDocument(queryVecLiteral, documentId, threshold, topK);
-        log.info("Doc {} search hits: {}", documentId, results.size());
-        return results;
+        return hybridSearch(query, documentId, topK);
+    }
+
+    /**
+     * V2.9.0 R1 T1.1：BM25 关键词召回（ts_rank_cd 排序，无相似度阈值）。
+     * 查询串用与建索引一致的 jieba 分词口径处理。
+     */
+    public List<KnowledgeSearchResult> searchBm25(String query, Long documentId, int topK) {
+        String tsQuery = ChineseTokenizer.toTsQuery(query);
+        if (tsQuery.isEmpty()) {
+            return List.of();
+        }
+        int limit = topK > 0 ? topK : TOP_K;
+        return chunkMapper.searchBm25(tsQuery, documentId, limit);
+    }
+
+    /**
+     * V2.9.0 R1 T1.2/T1.4：向量 + BM25 两路各取 topK*2 → RRF(k=60) 融合 → 可选 rerank → topK。
+     * 任一路异常不影响另一路；两路命中数与各阶段耗时写入日志。
+     */
+    public List<KnowledgeSearchResult> hybridSearch(String query, Long documentId, int topK) {
+        int limit = topK > 0 ? topK : TOP_K;
+        int candidateLimit = limit * 2;
+        long vectorStart = System.nanoTime();
+        List<KnowledgeSearchResult> vectorHits = List.of();
+        String queryVecLiteral = null;
+        try {
+            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
+            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+            double threshold = documentId == null
+                    ? similarityThreshold : Math.max(0.1, similarityThreshold * 0.6);
+            vectorHits = documentId == null
+                    ? chunkMapper.searchSimilar(queryVecLiteral, threshold, candidateLimit)
+                    : chunkMapper.searchSimilarInDocument(queryVecLiteral, documentId, threshold, candidateLimit);
+        } catch (Exception e) {
+            log.warn("[R1] 向量召回失败，query='{}': {}", query, e.getMessage());
+        }
+        long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
+
+        long bm25Start = System.nanoTime();
+        List<KnowledgeSearchResult> bm25Hits = List.of();
+        try {
+            bm25Hits = searchBm25(query, documentId, candidateLimit);
+        } catch (Exception e) {
+            // 迁移未执行/索引缺失时 BM25 路降级为空，不影响向量路
+            log.warn("[R1] BM25 召回失败，query='{}': {}", query, e.getMessage());
+        }
+        long bm25Ms = (System.nanoTime() - bm25Start) / 1_000_000;
+
+        long fusionStart = System.nanoTime();
+        List<KnowledgeSearchResult> fused = ReciprocalRankFusion.fuse(vectorHits, bm25Hits, limit);
+        long fusionMs = (System.nanoTime() - fusionStart) / 1_000_000;
+
+        List<KnowledgeSearchResult> finalHits = rerankService.rerank(query, fused, limit);
+        log.info("[R1] hybrid search query='{}' documentId={} vectorHits={} bm25Hits={} fused={} final={} "
+                        + "vectorMs={} bm25Ms={} fusionMs={}",
+                query, documentId, vectorHits.size(), bm25Hits.size(), fused.size(), finalHits.size(),
+                vectorMs, bm25Ms, fusionMs);
+
+        if (finalHits.isEmpty() && queryVecLiteral != null) {
+            // 保留旧行为：无命中时记录最高相似度，便于校准阈值
+            try {
+                List<KnowledgeSearchResult> probe =
+                        chunkMapper.searchSimilar(queryVecLiteral, 0.0, 1);
+                if (!probe.isEmpty()) {
+                    log.warn("Search '{}' 0 hits at threshold {}, best similarity = {}",
+                            query, similarityThreshold, probe.get(0).getSimilarity());
+                }
+            } catch (Exception ignored) {
+                // 探针失败不影响检索结果
+            }
+        }
+        return finalHits;
     }
     @Transactional
     public boolean deleteDocument(Long documentId) {

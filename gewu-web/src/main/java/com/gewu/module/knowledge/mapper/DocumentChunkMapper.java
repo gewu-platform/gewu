@@ -28,9 +28,9 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
      * 自定义插入：embedding 显式 CAST AS vector
      */
     @Insert("INSERT INTO document_chunk " +
-            "  (document_id, chunk_index, content, embedding, dimension, create_time, update_time) " +
+            "  (document_id, chunk_index, content, content_tokens, embedding, dimension, create_time, update_time) " +
             "VALUES (" +
-            "  #{documentId}, #{chunkIndex}, #{content}, CAST(#{embedding} AS vector), " +
+            "  #{documentId}, #{chunkIndex}, #{content}, #{contentTokens}, CAST(#{embedding} AS vector), " +
             "  #{dimension}, " +
             "  COALESCE(#{createTime}, CURRENT_TIMESTAMP), " +
             "  COALESCE(#{updateTime}, CURRENT_TIMESTAMP)" +
@@ -91,4 +91,39 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
                                                         @Param("documentId") Long documentId,
                                                         @Param("threshold") double threshold,
                                                         @Param("topK") int topK);
+
+    /**
+     * V2.9.0 R1 T1.1：基于 tsvector/tsquery 的 BM25 关键词召回（ts_rank_cd 排序）。
+     *
+     * <p>不设相似度阈值，仅按相关性排名取 Top-K；queryTokens 由 ChineseTokenizer 生成，
+     * 格式为「词1&amp;词2&amp;词3」，避免外部输入直接进入 SQL 语法。</p>
+     *
+     * @param queryTokens to_tsquery('simple', ...) 表达式
+     * @param documentId  为 null 时全库检索，否则限定单文档
+     * @param topK        返回条数
+     */
+    @Select({
+            "<script>",
+            "SELECT dc.id AS chunk_id, ",
+            "       dc.document_id AS document_id, ",
+            "       dc.chunk_index AS chunk_index, ",
+            "       dc.content AS content, ",
+            "       kd.file_name AS document_name, ",
+            "       ts_rank_cd(to_tsvector('simple', dc.content_tokens), ",
+            "                  to_tsquery('simple', #{queryTokens})) AS similarity ",
+            "FROM document_chunk dc ",
+            "JOIN knowledge_document kd ON kd.id = dc.document_id ",
+            "WHERE kd.deleted = 0 ",
+            "  AND dc.content_tokens IS NOT NULL ",
+            "  AND to_tsvector('simple', dc.content_tokens) @@ to_tsquery('simple', #{queryTokens}) ",
+            "<if test='documentId != null'>",
+            "  AND dc.document_id = #{documentId} ",
+            "</if>",
+            "ORDER BY similarity DESC, dc.id ASC ",
+            "LIMIT #{topK}",
+            "</script>"
+    })
+    List<KnowledgeSearchResult> searchBm25(@Param("queryTokens") String queryTokens,
+                                           @Param("documentId") Long documentId,
+                                           @Param("topK") int topK);
 }

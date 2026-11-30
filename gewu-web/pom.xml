@@ -89,6 +89,12 @@
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
         </dependency>
 
+        <!-- V2.9.0 R1 T1.1：jieba-analysis 中文分词（BM25 路索引/查询共用） -->
+        <dependency>
+            <groupId>com.huaban</groupId>
+            <artifactId>jieba-analysis</artifactId>
+        </dependency>
+
         <!-- LangChain4j（学习示例 Day1-8 在 web 模块） -->
         <dependency>
             <groupId>dev.langchain4j</groupId>

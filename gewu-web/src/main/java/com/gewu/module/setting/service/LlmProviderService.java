@@ -176,8 +176,10 @@ public class LlmProviderService {
         if (!StringUtils.hasText(req.getName())) {
             throw new IllegalArgumentException("配置名称必填");
         }
-        if (!"chat".equals(req.getProviderType()) && !"embedding".equals(req.getProviderType())) {
-            throw new IllegalArgumentException("providerType 必须为 chat 或 embedding");
+        // V2.9.0 R1 T1.3：rerank 凭据同样复用本表，按 vendor（aliyun/zhipu）路由 Provider
+        if (!"chat".equals(req.getProviderType()) && !"embedding".equals(req.getProviderType())
+                && !"rerank".equals(req.getProviderType())) {
+            throw new IllegalArgumentException("providerType 必须为 chat、embedding 或 rerank");
         }
         if (!StringUtils.hasText(req.getBaseUrl())) {
             throw new IllegalArgumentException("Base URL 必填");

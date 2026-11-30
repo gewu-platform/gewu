@@ -6,6 +6,7 @@ import com.gewu.module.knowledge.entity.DocumentChunk;
 import com.gewu.module.knowledge.entity.KnowledgeDocument;
 import com.gewu.module.knowledge.mapper.DocumentChunkMapper;
 import com.gewu.module.knowledge.mapper.KnowledgeDocumentMapper;
+import com.gewu.module.knowledge.search.ChineseTokenizer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -88,6 +89,8 @@ public class KnowledgeIndexingService {
                     chunk.setDocumentId(doc.getId());
                     chunk.setChunkIndex(i + j);
                     chunk.setContent(batch.get(j));
+                    // V2.9.0 R1 T1.1：建索引时同步写入分词文本，供 BM25 路 to_tsvector(simple) 使用
+                    chunk.setContentTokens(ChineseTokenizer.tokenize(batch.get(j)));
                     float[] vec = embeddings.get(j).vector();
                     chunk.setDimension(vec.length);
                     chunk.setEmbedding(toVectorLiteral(vec));

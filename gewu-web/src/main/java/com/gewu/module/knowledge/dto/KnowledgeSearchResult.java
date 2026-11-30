@@ -37,4 +37,9 @@ public class KnowledgeSearchResult {
      * 相似度（余弦，1 - 距离）
      */
     private Double similarity;
+
+    /**
+     * V2.9.0 R1 T1.3：rerank 相关性分数（未开启精排时为 null）
+     */
+    private Double rerankScore;
 }

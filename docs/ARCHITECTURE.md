@@ -139,7 +139,7 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
   → UsageQuotaService.checkQuota（T6：SecurityContext 解析 userId，超限 429）
   → AgentService.chatStream
       → 会话持久化（chat_session/chat_message）
-      → RAG 检索（pgvector，llm_provider 激活的 embedding 模型）
+      → RAG 检索（V2.9.0 R1：pgvector 向量路 + tsvector/BM25 关键词路各 topK*2 → RRF k=60 融合 → 可选 rerank 精排 → topK）
       → LLM function-calling 循环（工具经 ToolRegistry 执行，审批经 Gateway）
       → llm_call_log 异步落库（token/费用/延迟）
   → SSE 十类事件流 → 前端渲染
@@ -159,7 +159,7 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 | `chat_session` / `chat_message` | 会话与消息（message 含 multimodal image_urls JSONB） |
 | `token_usage` | token 计量（报表主数据源为 llm_call_log，此表保留对账） |
 | `llm_call_log` | LLM 调用日志（user_id/template_name/tokens/cost/latency，T6 聚合源） |
-| `knowledge_document` / `knowledge_chunk` | 文档与切片（chunk 含 pgvector 向量列） |
+| `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 pgvector 向量列 + V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引） |
 | `llm_provider` | 模型配置中心（chat|embedding 双类型，AES 密文，激活唯一部分索引） |
 | `prompt_template` | 提示词模板（版本化） |
 | `agent_definition` 等 | Agent 定义持久化（运行时内存注册中心为主） |

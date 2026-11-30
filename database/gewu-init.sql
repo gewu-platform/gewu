@@ -186,6 +186,8 @@ CREATE TABLE IF NOT EXISTS document_chunk (
     document_id BIGINT          NOT NULL REFERENCES knowledge_document(id) ON DELETE CASCADE,
     chunk_index INT             NOT NULL,
     content     TEXT            NOT NULL,
+    -- V2.9.0 R1 T1.1：jieba 分词后的文本（空格分隔），供 simple 配置 tsvector 全文检索
+    content_tokens TEXT,
     -- 维度与 embedding 模型输出对齐；doubao-embedding-vision 端点 2048（native 实测）。
     -- 如切换到其它模型，同步 ALTER TABLE ... ALTER COLUMN embedding TYPE vector(N)。
     embedding   vector(2048)    NOT NULL,
@@ -194,9 +196,12 @@ CREATE TABLE IF NOT EXISTS document_chunk (
     update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
 COMMENT ON TABLE document_chunk IS '文档分块表 - 内容切片与 pgvector 向量';
+COMMENT ON COLUMN document_chunk.content_tokens IS 'V2.9.0 R1: jieba 分词后的文本（空格分隔），供 to_tsvector(simple) 全文检索';
 
 CREATE INDEX IF NOT EXISTS idx_document_chunk_document_id ON document_chunk(document_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunk_chunk_index ON document_chunk(chunk_index);
+-- V2.9.0 R1 T1.1：BM25 路全文索引（表达式索引，必须与迁移 V5 同名同定义）
+CREATE INDEX IF NOT EXISTS idx_chunk_tsv ON document_chunk USING GIN (to_tsvector('simple', content_tokens));
 
 -- =============================================================
 -- 9. Prompt 模板表 (prompt_template)（P5）
