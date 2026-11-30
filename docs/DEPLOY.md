@@ -326,7 +326,7 @@ docker compose -f docker-compose.standalone.yml logs -f gewu-server
 
 - **PG 必须允许来自 Docker 网段的连接**：Linux 上容器经 host-gateway 访问宿主机，若 PG 的 `pg_hba.conf` 限制了来源 IP，需放行 `172.17.0.0/16`（Docker 默认网段）
 - **首次启动顺序**：建议先手工执行 init.sql 再启动容器，Flyway 首次启动会对该库打 baseline（`baseline-version=1`），日志出现 `Successfully baselined schema` 属预期
-- **不要**对标准模式和 standalone 模式混用同一份 `.env` 里同名变量含义不同的项（`GEWU_DB_USER` 在标准模式指容器内 PG 的账号，在 standalone 指已有 PG 的账号）
+- **不要**参考准模式和 standalone 模式混用同一份 `.env` 里同名变量含义不同的项（`GEWU_DB_USER` 在标准模式指容器内 PG 的账号，在 standalone 指已有 PG 的账号）
 - Windows/macOS 的 Docker Desktop 天然支持 `host.docker.internal`，无需 extra_hosts；standalone 编排里的 extra_hosts 只对 Linux 必要，其他平台留着无害
 
 ---
