@@ -1,0 +1,21 @@
+{
+  "id": "demo-branch",
+  "name": "条件分支示例（按意图路由：知识问答 or 直答）",
+  "nodes": [
+    { "id": "start", "type": "start" },
+    { "id": "retrieve", "type": "knowledgeRetrieval", "outputKey": "knowledge",
+      "config": { "query": "{{query}}", "topK": 3 } },
+    { "id": "ragAnswer", "type": "llm", "outputKey": "answer",
+      "config": { "prompt": "基于以下资料回答：\n{{knowledge.summary}}\n问题：{{query}}" } },
+    { "id": "directAnswer", "type": "llm", "outputKey": "answer",
+      "config": { "prompt": "请直接回答：{{query}}" } },
+    { "id": "end", "type": "end" }
+  ],
+  "edges": [
+    { "source": "start", "target": "retrieve" },
+    { "source": "retrieve", "target": "ragAnswer", "condition": "{{knowledge.hitCount}} != '0'" },
+    { "source": "retrieve", "target": "directAnswer", "condition": "{{knowledge.hitCount}} == '0'" },
+    { "source": "ragAnswer", "target": "end" },
+    { "source": "directAnswer", "target": "end" }
+  ]
+}

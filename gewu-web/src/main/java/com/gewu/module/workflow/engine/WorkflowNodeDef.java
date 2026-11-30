@@ -1,0 +1,47 @@
+package com.gewu.module.workflow.engine;
+
+import lombok.Data;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 工作流节点定义（JSON 反序列化载体）。
+ *
+ * <p>借鉴 langgraph4j/ruoyi 的节点 Config POJO 模式：通用字段（id/type/outputKey）+
+ * 自由 config Map（各节点处理器自行取值），新增节点类型零改引擎。</p>
+ */
+@Data
+public class WorkflowNodeDef {
+
+    /** 节点 ID（图内唯一） */
+    private String id;
+
+    /** 节点类型：start / llm / knowledgeRetrieval / end（首批，可扩展） */
+    private String type;
+
+    /** 输出写入上下文的键名（缺省 = 节点 id） */
+    private String outputKey;
+
+    /** 节点配置（各类型自定义：prompt/modelId/query/topK 等） */
+    private Map<String, Object> config = new LinkedHashMap<>();
+
+    /** 取配置字符串值 */
+    public String cfgString(String key) {
+        Object v = config.get(key);
+        return v == null ? null : String.valueOf(v);
+    }
+
+    /** 取配置整数值（缺省返回默认值） */
+    public int cfgInt(String key, int defaultValue) {
+        Object v = config.get(key);
+        if (v instanceof Number n) {
+            return n.intValue();
+        }
+        try {
+            return v == null ? defaultValue : Integer.parseInt(String.valueOf(v));
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+}

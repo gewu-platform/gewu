@@ -1,0 +1,14 @@
+{
+  "id": "demo-linear",
+  "name": "线性直答（start → llm → end）",
+  "nodes": [
+    { "id": "start", "type": "start" },
+    { "id": "answer", "type": "llm", "outputKey": "answer",
+      "config": { "prompt": "请用一句话回答：{{query}}" } },
+    { "id": "end", "type": "end" }
+  ],
+  "edges": [
+    { "source": "start", "target": "answer" },
+    { "source": "answer", "target": "end" }
+  ]
+}

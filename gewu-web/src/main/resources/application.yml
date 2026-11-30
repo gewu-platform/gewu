@@ -164,6 +164,9 @@ gewu:
       capacity: ${GEWU_RATELIMIT_DEFAULT_CAPACITY:60}
       refill-per-second: ${GEWU_RATELIMIT_DEFAULT_REFILL:5}
     idle-evict-seconds: ${GEWU_RATELIMIT_IDLE_EVICT_SECONDS:600}
+  # V2.9.0 R2：工作流定义目录（JSON 文件，相对仓库根；可用环境变量覆盖为绝对路径）
+  workflow:
+    definitions-dir: ${GEWU_WORKFLOW_DEFINITIONS_DIR:database/workflows}
   # V2.9.0 R1 T1.3：知识检索 rerank 精排开关（默认关闭；验证通过后置 true）
   knowledge:
     rerank:

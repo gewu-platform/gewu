@@ -1,0 +1,20 @@
+{
+  "id": "demo-rag-answer",
+  "name": "检索增强问答（start → knowledgeRetrieval → llm → end）",
+  "nodes": [
+    { "id": "start", "type": "start" },
+    { "id": "retrieve", "type": "knowledgeRetrieval", "outputKey": "knowledge",
+      "config": { "query": "{{query}}", "topK": 3 } },
+    { "id": "answer", "type": "llm", "outputKey": "answer",
+      "config": {
+        "prompt": "基于以下资料回答问题，资料不足时如实说明。\n资料：\n{{knowledge.summary}}\n\n问题：{{query}}",
+        "systemPrompt": "你是格物平台的严谨问答助手。"
+      } },
+    { "id": "end", "type": "end" }
+  ],
+  "edges": [
+    { "source": "start", "target": "retrieve" },
+    { "source": "retrieve", "target": "answer" },
+    { "source": "answer", "target": "end" }
+  ]
+}

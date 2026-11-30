@@ -110,6 +110,10 @@ vi .env   # 必改：GEWU_DB_PASSWORD、GEWU_JWT_SECRET
 > 需要精排时需通过模型配置 API（当前前端仅有 chat/embedding 选项）写入 provider_type=rerank、
 > vendor=aliyun 或 zhipu 的配置及 API Key，再将此开关置 true；
 > 供应商不可达或 3s 超时会自动降级为 RRF 原序。
+>
+> V2.9.0 R2 工作流：定义目录默认 `database/workflows`（相对仓库根，与 Flyway 同约定，
+> 可用 `GEWU_WORKFLOW_DEFINITIONS_DIR` / yml `gewu.workflow.definitions-dir` 覆盖），
+> 示例定义 `demo-*.json` 随仓分发；运行留档表由 `V6__workflow_runtime_tables.sql` 迁移创建。
 
 生成随机密钥（二选一）：
 

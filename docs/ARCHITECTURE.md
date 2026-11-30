@@ -28,7 +28,8 @@ gewu/
 │           ├── setting/         模型配置中心（T3）+ 技能库（V2.0.0）
 │           ├── mcp/            MCP 客户端与桥接（V1.1.0 C3）→ agent
 │           ├── plugin/         插件仓库（V2.0.0）→ mcp
-│           └── prompt/         提示词模板（版本化）
+│           ├── prompt/         提示词模板（版本化）
+│           └── workflow/       工作流引擎（V2.9.0 R2）→ agent（仅事件契约 DTO）, client, knowledge
 ├── database/gewu-init.sql   单文件真相源（幂等，可重跑 0 ERROR）
 ├── database/migrations/     Flyway 增量（已有库升级路径）
 ├── docker/                  构建入口索引（README.md）+ jar/ 预打包产物；
@@ -49,6 +50,7 @@ plugin    → mcp
 prompt    → (独立)
 setting   → (独立)
 user      → (独立)
+workflow  → agent(仅 AgentStreamResponse 事件契约 DTO), client, knowledge
 ```
 
 **规则**：依赖只能自上而下指向更基础的域，禁止反向与横向双向。
@@ -120,6 +122,37 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 2. **深度思考压制**：`LangChain4jConfig.thinkingDisabledParams()` 针对火山 doubao-seed 的思考参数压制，工厂重构必须保留。
 3. **事件契约向后兼容**：新字段只在末尾追加，前端按未知事件类型忽略。
 
+## 工作流引擎（V2.9.0 R2）
+
+新包 `com.gewu.module.workflow`，与 Agent 编排链路互不侵入（AgentService 零改动）。
+
+**依赖取舍**：原计划引入 `org.bsc.langgraph4j:langgraph4j-core`，但离线环境本地仓无该构件、
+离线拉取不可用，降级为**极简自研图引擎**（约 200 行核心语义：声明式 JSON 定义 + start/end 锚点 +
+顺序/条件分支遍历 + 扁平 KV 上下文传值），取舍说明见 `WorkflowGraph` 类注释；
+后续若依赖可在线获取可平移替换（JSON 定义格式即迁移契约）。
+
+```
+WorkflowController（/api/workflow）
+      │  POST /{id}/run（SSE 直写，对齐 AgentChatController 管道）
+      ▼
+WorkflowEngine.run(graph, input, listener)
+  ├─ WorkflowDefinitionRegistry   定义注册中心（database/workflows/{id}.json，
+  │                               gewu.workflow.definitions-dir 可覆盖）
+  ├─ 遍历循环                     start → 逐节点执行 → 条件边选路 → end
+  │                               （首条无条件/为真的出边；无可用出边 = 失败）
+  ├─ WorkflowNodeHandler SPI      start/llm/knowledgeRetrieval/end（首批）
+  │                               新类型 = 新实现类，零改引擎
+  └─ 双表留档                     workflow_runtime + workflow_runtime_node
+                                  （逐节点输入/输出/状态/耗时；旁路失败不阻断）
+```
+
+**节点复用边界**：llm 节点复用 gewu-client LangChain4jConfig 工厂（OpenAI 兼容 POST）；
+knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 混合召回入口），
+不重复实现检索逻辑。
+
+**SSE 事件契约**：复用 agent 模块 `AgentStreamResponse`——节点开始 = `action`（toolName=节点id）、
+节点输出 = `tool_result`、检索命中 = `rag`、终态 = `done`、异常 = `error`，前端按未知事件类型忽略。
+
 ## LLM 客户端层（gewu-client）
 
 `LangChain4jConfig` 是**配置驱动的工厂**（T3 后 DB 优先 + yml 兜底）：
@@ -151,7 +184,7 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 
 **新建会话 pending 交互（V2.8.1 ④，前端）**：点击「新建会话」仅置本地 pending 态（不调创建接口、不入库、不出现在会话列表）；首条消息发送时真实创建全新会话（fresh create，不复用已有活跃会话）并设置默认名 New Session；切换到其他会话时 pending 静默丢弃（无 DB 副作用）。
 
-## 数据模型（PostgreSQL + pgvector，16 表）
+## 数据模型（PostgreSQL + pgvector，18 表）
 
 | 表 | 说明 |
 |---|---|
@@ -314,14 +347,14 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 
 | 文件 | 角色 | 说明 |
 |---|---|---|
-| `database/gewu-init.sql` | **全量快照** | 建库真相源，含**所有迁移产物**（当前 16 张表）；Docker compose 与空库初始化用它，一次建全 |
+| `database/gewu-init.sql` | **全量快照** | 建库真相源，含**所有迁移产物**（当前 18 张表）；Docker compose 与空库初始化用它，一次建全 |
 | `database/migrations/V{n}__*.sql` | **增量历史** | 已有库的升级路径；`baseline-version=1` 后只应用增量 |
 
 **同步规则（必守）**：每次新增迁移后，**必须同步更新 `init.sql`**，保持快照完整。
 否则新库必须依赖 Flyway 跑完才有完整结构——这是依赖启动顺序的隐性坑。
 两边都使用 `IF NOT EXISTS`，重复执行安全。
 
-- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），16 表全量幂等
+- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），18 表全量幂等
 - `database/migrations/V{n}__*.sql`：**Flyway 增量**，只管 V2+ 变更（与 init.sql 同目录）
 
 `baseline-on-migrate=true` + `baseline-version=1`：已有库首次启动打基线，仅应用增量；

@@ -26,6 +26,7 @@
 | 技能库 | `/api/settings/skills` | SKILL.md 扫描/目录配置/重扫（V2.0.0 + V2.0.1，仅 ADMIN） |
 | 插件仓库 | `/api/settings/plugins` | 插件清单/一键安装/卸载（V2.0.0，仅 ADMIN） |
 | 工具风险 | `/api/settings/tool-risks` | 风险分级快照/提级/沙箱探针（V2.1.0 + V2.4.0，仅 ADMIN） |
+| 工作流 | `/api/workflow` | 工作流定义/运行（SSE）/运行历史（V2.9.0 R2） |
 | 审计日志 | `/api/settings/audit-logs` | 管理面操作留痕查询（V2.4.0，仅 ADMIN） |
 | 可观测 | `/actuator` | health/metrics/prometheus（V2.2.0） |
 
@@ -277,6 +278,22 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 查询参数：`actor`（操作者）、`action`（如 `agent.create`）、`targetType`、`from` / `to`（ISO 时间）、`limit`（默认 100，上限 200）。
 
 覆盖动作：`agent.create|update|delete|enable|disable`、`provider.create|update|delete|activate`、`plugin.create|install|uninstall|delete`、`tool.risk.set`、`session.clear|delete`、`group.dissolve`。`detail` 中密钥类字段（键名含 key/secret/token/password 等）一律掩码 `***`。
+
+---
+
+## 工作流（/api/workflow，V2.9.0 R2）
+
+工作流定义以 JSON 存放于 `database/workflows/{id}.json`（首批节点类型 `start` / `llm` / `knowledgeRetrieval` / `end`，出边可选 `condition` 条件表达式 `{{key}} == 'value'`）。示例见 `database/workflows/demo-*.json`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/workflow` | 定义列表 |
+| GET | `/api/workflow/{id}` | 定义详情（JSON 结构） |
+| POST | `/api/workflow/{id}/run` | 运行工作流，**SSE 返回**（body: `{"input":{"query":"..."}}`） |
+| GET | `/api/workflow/runs` | 运行历史（可选 `workflowId` 过滤，`limit` 默认 50） |
+| GET | `/api/workflow/runs/{runtimeId}` | 运行详情（含逐节点轨迹，对应 `workflow_runtime_node` 双表留档） |
+
+**SSE 事件契约**：复用 Agent 对话流的 `AgentStreamResponse` 结构（`eventType`/`content`/`iteration`/`toolName` 等）——节点开始 = `action`（`toolName`=节点 id，`toolInput`=节点配置）、节点输出 = `tool_result`、知识检索命中 = `rag`、终态 = `done`（content=最终输出）、异常 = `error`。前端按未知事件类型忽略，与 Agent SSE 同一解析器兼容。
 
 ---
 
