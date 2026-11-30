@@ -112,7 +112,7 @@
 | `action` | toolName, toolInput, iteration | 调用工具 |
 | `tool_result` | toolName, content, iteration | 工具观察结果 |
 | `approval_required` | toolCallId, toolName, toolInput | 工具需审批（等待期服务端发 `ping` 心跳） |
-| `rag` | ragHits, evidence?, run? | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败；V2.9.1 起带 evidence/run，V2.11.0 R5 起 run 附带 `knowledgeScope{source,knowledgeBaseIds,documentIds}` 与 `skillIds` 绑定清单（前端展示随下批次） |
+| `rag` | ragHits, evidence?, run? | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败；V2.9.1 起带 evidence/run，V2.11.0 R5 起 run 附带 `knowledgeScope{source,knowledgeBaseIds,documentIds}` 与 `skillIds` 绑定清单（前端 RunCard「本次绑定」展示行随本批次落地，无绑定数据不渲染） |
 | `done` | content, iteration, toolsUsed, modelId, inputTokens?, outputTokens? | 终态（会话模式带累计 token） |
 | `ping` | — | 心跳保活 |
 | `error` | content | 出错（流不中断，前端提示） |

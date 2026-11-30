@@ -44,7 +44,8 @@ class SubAgentLifecyclePublisherTest {
     void 跨线程发布_批量派发线程池投递可达且有序保真() throws Exception {
         SubAgentLifecyclePublisher publisher = new SubAgentLifecyclePublisher();
         List<AgentStreamResponse> received = new ArrayList<>();
-        CountDownLatch done = new CountDownLatch(1);
+        // 每个 lifecycle 事件到齐才放行（原为 1）：首事件到达即断言会与第二条事件投递产生跨线程时序竞争
+        CountDownLatch done = new CountDownLatch(2);
         AtomicReference<Exception> failure = new AtomicReference<>();
         AutoCloseable listener = publisher.register("session-x", event -> {
             synchronized (received) {
