@@ -125,7 +125,7 @@ public class AgentChatController {
         reactor.core.Disposable disposable = agentService.chatStream(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), request.getAgentId(),
                 request.getSessionId(), currentUserId,
-                request.getKnowledgeDocumentIds(), request.getRagTopK())
+                request.getKnowledgeDocumentIds(), request.getKnowledgeBaseIds(), request.getRagTopK())
             .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
             .subscribe(
                 event -> {
@@ -169,7 +169,7 @@ public class AgentChatController {
         reactor.core.Disposable disposable = agentService.chatStream(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), request.getAgentId(),
                 request.getSessionId(), currentUserId,
-                request.getKnowledgeDocumentIds(), request.getRagTopK())
+                request.getKnowledgeDocumentIds(), request.getKnowledgeBaseIds(), request.getRagTopK())
             .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
             .subscribe(
                 event -> {

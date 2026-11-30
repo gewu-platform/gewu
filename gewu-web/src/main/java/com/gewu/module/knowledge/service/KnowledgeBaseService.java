@@ -102,6 +102,40 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     }
 
     /**
+     * V2.11.0 R5/T5.2：库级绑定聚合——按知识库 ID 实时聚合库下全部文档 ID。
+     *
+     * <p>当前知识库为单层结构（knowledge_document 无库实体/外键），唯一隐式库为
+     * {@link #DEFAULT_KNOWLEDGE_BASE_ID} = 全库文档集合。检索时实时查询，新增/删除
+     * 文档自动纳入，避免文档 ID 直绑随增删腐烂。未知库 ID 告警并忽略。</p>
+     */
+    public static final String DEFAULT_KNOWLEDGE_BASE_ID = "default";
+
+    public List<Long> resolveLibraryDocumentIds(java.util.Collection<String> knowledgeBaseIds) {
+        if (knowledgeBaseIds == null || knowledgeBaseIds.isEmpty()) {
+            return List.of();
+        }
+        boolean wholeLibrary = false;
+        for (String id : knowledgeBaseIds) {
+            if (DEFAULT_KNOWLEDGE_BASE_ID.equalsIgnoreCase(id == null ? null : id.trim())) {
+                wholeLibrary = true;
+            } else {
+                log.warn("[R5/T5.2] 忽略未知知识库 ID '{}'（当前知识库为单层结构，仅支持 '{}'）",
+                        id, DEFAULT_KNOWLEDGE_BASE_ID);
+            }
+        }
+        if (!wholeLibrary) {
+            return List.of();
+        }
+        return list(new LambdaQueryWrapper<KnowledgeDocument>()
+                        .select(KnowledgeDocument::getId)
+                        .eq(KnowledgeDocument::getDeleted, 0)
+                        .orderByAsc(KnowledgeDocument::getId))
+                .stream().map(KnowledgeDocument::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    /**
      * V2.9.0 R1 T1.2：全库检索入口（签名不变，内部改走混合召回 + 精排）
      */
     public List<KnowledgeSearchResult> search(String query, int topK) {

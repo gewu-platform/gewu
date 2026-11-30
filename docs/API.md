@@ -100,7 +100,7 @@
 | POST | `/chat/stream` | 流式（SseEmitter，`text/event-stream`） |
 | POST | `/chat/stream/session` | 会话模式流式（需 sessionId，多轮累计 token） |
 
-请求体（`AgentChatRequest`）核心字段：`message`（必填）、`agentId`、`sessionId`、`modelId`、`systemPrompt`、`knowledgeDocumentIds`（请求级 RAG 文档）、`ragTopK`、`userId`（废弃信任，服务端以登录态解析）。
+请求体（`AgentChatRequest`）核心字段：`message`（必填）、`agentId`、`sessionId`、`modelId`、`systemPrompt`、`knowledgeDocumentIds`（请求级 RAG 文档）、`knowledgeBaseIds`（V2.11.0 R5 请求级库级 scope，单层知识库当前仅 `"default"`）、`ragTopK`、`userId`（废弃信任，服务端以登录态解析）。
 
 ### SSE 事件契约（十四类，跨版本向后兼容）
 
@@ -112,7 +112,7 @@
 | `action` | toolName, toolInput, iteration | 调用工具 |
 | `tool_result` | toolName, content, iteration | 工具观察结果 |
 | `approval_required` | toolCallId, toolName, toolInput | 工具需审批（等待期服务端发 `ping` 心跳） |
-| `rag` | ragHits | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败 |
+| `rag` | ragHits, evidence?, run? | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败；V2.9.1 起带 evidence/run，V2.11.0 R5 起 run 附带 `knowledgeScope{source,knowledgeBaseIds,documentIds}` 与 `skillIds` 绑定清单（前端展示随下批次） |
 | `done` | content, iteration, toolsUsed, modelId, inputTokens?, outputTokens? | 终态（会话模式带累计 token） |
 | `ping` | — | 心跳保活 |
 | `error` | content | 出错（流不中断，前端提示） |
@@ -155,7 +155,20 @@
 | PUT | `/definitions/{id}/enabled` | 启停（query 参数 enabled=true/false） |
 | POST | `/definitions/reload` | 热重载 |
 
-定义 `config` 核心字段：`modelId`、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`ragTopK`（1-10，默认 4）。
+定义 `config` 核心字段：`modelId`、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`knowledgeBaseIds`（V2.11.0 R5 库级绑定，单层知识库仅 `"default"` = 全库文档集合，检索时实时聚合）、`ragTopK`（1-10，默认 4）。
+
+**V2.11.0 P2 新增配置（均为 null/空 = 旧行为，服务端强制，前端仅展示）**：
+
+| 字段 | 语义 |
+|---|---|
+| `allowedTools` | null/空=不额外限制；非空=仅列表内工具对该 Agent 可见可执行（与 toolIds 取交集），执行前二次复核；派发子 Agent 同样受自身白名单约束 |
+| `sandboxPathAllowlist` | glob 路径白名单（null/空=不限制）；工具参数中的路径必须全部命中（deny 优先） |
+| `sandboxPathDenylist` | glob 路径黑名单（null/空=不限制）；命中任一规则即拒绝执行 |
+| `approvalPolicy` | `all`=全部审批 / `dangerous`=仅高危(写操作/未分级)工具审批 / `none`=免审批；null=沿用 `requireApproval` 旧语义（DANGEROUS 无条件审批的管理员兜底不变）；未知值回落旧语义 |
+
+**知识 scope 优先级链**：请求 `knowledgeDocumentIds`/`knowledgeBaseIds` > Agent 定义 `knowledgeDocumentIds`/`knowledgeBaseIds` > 默认（不注入；显式绑定 `default` 库才是全库检索）。库级 ID 在检索时查 `knowledge_document` 聚合全部未删除文档 ID，与文档级 ID 合并去重，新增文档自动纳入；定义绑定不覆盖用户显式意图。
+
+**违规拒绝与审计**：白名单外工具返回 `[权限拒绝]`，路径违规返回 `[沙箱路径拒绝]`，均不调用工具执行器并写 `audit_log`（`agent.tool_denied` / `agent.sandbox_path_denied`，success=0）。
 
 ---
 

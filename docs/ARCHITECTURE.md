@@ -82,10 +82,12 @@ module/agent/
 ├── tools/        工具实现（@Tool 注解，**必须在此包**，见下方陷阱说明）+ ToolRegistry
 │                 + ToolRisk / SandboxPolicy（风险与执行策略）
 ├── sandbox/      进程级沙箱（SandboxRunner / SandboxWorker / SandboxAdapter 及实现）
+│                 + SandboxPathGuard（V2.11.0 R3/T3.2 路径规则判定，deny 优先）
 ├── registry/     AgentRegistry（定义注册中心，模板 = enabled=false 的定义）
 ├── gateway/      ToolApprovalGateway（审批闸门，new 创建非 Spring Bean）
 ├── skill/        SkillLibraryService（公共 Skill 库，只读扫描）
 ├── support/      AgentTextUtils（纯函数：JSON/截断/token 估算）
+│                 + AgentKnowledgeScopeResolver（V2.11.0 R5 知识 scope 优先级链）
 ├── definition/   AgentDefinition / AgentConfig
 ├── dto/          AgentChatRequest / AgentStreamResponse 等
 ├── entity/       AgentDefinitionEntity / AgentExecution
@@ -109,10 +111,14 @@ AgentChatController（/api/agent，5 个对话入口）
 AgentService.chatStream()          编排循环（Flux + SseEmitter 直写）
   ├─ resolveModel()                模型解析（请求指定 > 定义 > 激活）
   ├─ AgentRegistry                 定义注册中心（模板= enabled=false 的定义）
-  │    └─ getToolSpecifications()  定义级工具绑定
+  │    └─ getToolSpecifications()  定义级工具绑定 + R3/T3.1 allowedTools 白名单过滤
   ├─ ToolRegistry                  工具注册中心（@Tool 注解反射 → Specification+Executor）
   ├─ ToolApprovalGateway           审批闸门（approval_required / ping 心跳 / approve|reject）
-  ├─ RAG 注入                      knowledgeDocumentIds（请求级 > 定义级回退）→ 检索 → SystemMessage 附加
+  │                                 + R3/T3.3 approvalPolicy(all/dangerous/none，null 旧语义)
+  ├─ executeWithDispatch()         执行前强制：白名单复核 / 路径规则 deny 优先 / 审计留痕
+  ├─ RAG 注入                      AgentKnowledgeScopeResolver 解析请求 > 定义 > 默认；
+  │                                库级 ID 实时聚合文档（单层库 "default"），去重后逐文档检索
+  │                                + SSE rag.run.knowledgeScope/skillIds 绑定 trace（V2.11.0 R5/T5.3）
   └─ LLM 循环                      function calling 至终态，事件逐个推送
       │
       ▼
@@ -124,6 +130,19 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 1. **SSE 直写**：`SseEmitter` 在 boundedElastic 后台线程逐事件 `send`——返回 Flux 会被 MVC 整体缓冲（实测一次性冲出），不得回退。
 2. **深度思考压制**：`LangChain4jConfig.thinkingDisabledParams()` 针对火山 doubao-seed 的思考参数压制，工厂重构必须保留。
 3. **事件契约向后兼容**：新字段只在末尾追加，前端按未知事件类型忽略。
+
+## 工具权限策略与特性化绑定（V2.11.0 P2：R3 + R5）
+
+**执行强制点（服务端单点收敛，前端仅展示）**：
+
+1. `AgentRegistry.getToolSpecifications()` 对 `definition.toolIds` 与 `config.allowedTools` 取交集——白名单外工具对 LLM 不可见；`isToolAllowed()` 在 `AgentService.executeWithDispatch()` 做执行前复核（模型幻觉/prompt 注入也拿不到执行权），派发子 Agent 复用同一判定。
+2. `SandboxPathGuard.check()` 从工具参数提取路径形态字符串，`config.sandboxPathDenylist` 优先于 `sandboxPathAllowlist`（glob，大小写/分隔符归一）；违规写 `audit_log`（`agent.sandbox_path_denied`）并拒绝执行。
+3. `ToolApprovalGateway.check()` 新增 `approvalPolicy`（all/dangerous/none）且优先于旧 `requireApproval`；dangerous 按 `ToolRegistry.getRisk()` 判定，未登记工具按高危归类；`null` 完全沿用旧语义（含 DANGEROUS 无条件审批的管理员兜底），审批队列与 `/approval/*` 端点不变。
+4. `AgentKnowledgeScopeResolver` 解析知识优先级链：请求 > Agent 定义 > 默认不注入；库级 ID 实时聚合为文档 ID 与文档级 ID 合并去重；`rag.run.knowledgeScope/skillIds` 透出本次命中的绑定清单（对齐 V2.9.1 evidence/run 模式，前端展示随下批次）。
+
+**知识库组织结构实际发现（R5/T5.2 前置核查）**：当前为**单层知识库**——`knowledge_document` 仅含文档元数据（id/file_name/file_path/file_type/status/created_by/deleted 等），无 `kb_id` 外键、无 `knowledge_base` 表，`document_chunk.document_id` 直接挂文档；`created_by`（上传人）与 `file_type` 均非库分组语义。因此不引入 V10 迁移/init.sql 双轨改表，采用最贴近实现：唯一隐式库 `"default"` = 全库未删除文档集合，由 `KnowledgeBaseService.resolveLibraryDocumentIds()` 在检索时实时聚合，新增文档自动纳入。若后续引入多库实体，只需替换该解析点（并同步 V10 迁移 + gewu-init.sql）。
+
+**零改变红线**：全部新配置为 null/空即旧行为——同步派发语义不变（子 Agent 仍强制免审批、 policy 不覆盖），P8b 无绑定时不注入；`KnowledgeBaseService.search()` 全库检索语义不变。
 
 ## 异步派发与通用任务运行时（V2.11.0 R1）
 

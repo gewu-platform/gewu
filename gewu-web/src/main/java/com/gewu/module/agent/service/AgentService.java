@@ -6,6 +6,7 @@ import com.gewu.module.agent.dispatch.DispatchScope;
 import com.gewu.module.agent.dispatch.SubAgentLifecyclePublisher;
 import com.gewu.module.agent.dispatch.SubAgentResult;
 import com.gewu.module.agent.dispatch.SubAgentRunner;
+import com.gewu.module.agent.definition.AgentConfig;
 import com.gewu.module.agent.definition.AgentDefinition;
 import com.gewu.module.chat.service.ChatMessageService;
 import com.gewu.module.chat.service.ChatSessionService;
@@ -17,8 +18,10 @@ import com.gewu.module.memory.service.MemoryService;
 import com.gewu.module.agent.dto.AgentStreamResponse;
 import com.gewu.module.agent.gateway.ToolApprovalGateway;
 import com.gewu.module.agent.registry.AgentRegistry;
+import com.gewu.module.agent.support.AgentKnowledgeScopeResolver;
 import com.gewu.module.agent.support.AgentTextUtils;
 import com.gewu.module.agent.tools.ToolRegistry;
+import com.gewu.module.audit.service.AuditService;
 import com.gewu.module.monitor.service.LlmMonitorService;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -80,6 +83,10 @@ public class AgentService implements SubAgentRunner {
     private final MemoryService memoryService;
     // V2.10.0 R1：子 Agent 生命周期事件发布（主会话 SSE 通道）
     private final SubAgentLifecyclePublisher lifecyclePublisher;
+    // V2.11.0 P2：R3 工具权限策略 + R5 知识绑定
+    private final AgentKnowledgeScopeResolver knowledgeScopeResolver;
+    private final com.gewu.module.agent.sandbox.SandboxPathGuard sandboxPathGuard;
+    private final AuditService auditService;
     /** 审批协调器（挂起等待 / 决策唤醒 / 终结落库）；依赖 executionService，在 init() 中构造 */
     private AgentApprovalWaiter approvalWaiter;
 
@@ -135,11 +142,13 @@ public class AgentService implements SubAgentRunner {
         List<ToolSpecification> specs = agentRegistry.getToolSpecifications(agentId);
         Boolean requireApproval = definition.getConfig() != null
                 ? definition.getConfig().getRequireApproval() : null;
+        String approvalPolicy = definition.getConfig() != null
+                ? definition.getConfig().getApprovalPolicy() : null;
         // R2：公共 Skill 指令段注入（提示词包，目录只读，不执行其中指令）
         String enriched = skillLibrary.enrich(definition.getSystemPrompt(),
                 definition.getConfig() != null ? definition.getConfig().getSkillIds() : null);
         return executeLoop(modelId, enriched, userMessage, specs,
-                maxIterations, agentId, null, requireApproval, userId);
+                maxIterations, agentId, null, requireApproval, approvalPolicy, userId);
     }
 
     /**
@@ -147,7 +156,7 @@ public class AgentService implements SubAgentRunner {
      */
     public AgentResult chatSimple(String userMessage, String systemPrompt, String modelId, Long userId) {
         String targetModel = resolveModel(modelId);
-        return executeLoop(targetModel, systemPrompt, userMessage, List.of(), 1, null, null, userId);
+        return executeLoop(targetModel, systemPrompt, userMessage, List.of(), 1, null, null, null, null, userId);
     }
 
     /**
@@ -156,7 +165,7 @@ public class AgentService implements SubAgentRunner {
     public AgentResult chatSmart(String userMessage, String systemPrompt, String modelId, Long userId) {
         String targetModel = resolveModel(modelId);
         return executeLoop(targetModel, systemPrompt, userMessage,
-                toolRegistry.getAllSpecifications(), MAX_ITERATIONS, null, null, userId);
+                toolRegistry.getAllSpecifications(), MAX_ITERATIONS, null, null, null, null, userId);
     }
 
     // ==================== V2.0.0 R1 多 Agent 主从编排 ====================
@@ -167,10 +176,32 @@ public class AgentService implements SubAgentRunner {
      */
     private String executeWithDispatch(dev.langchain4j.agent.tool.ToolExecutionRequest req,
                                        String sessionId, String agentId, Long userId) {
+        AgentDefinition caller = agentId != null ? agentRegistry.get(agentId) : null;
+        // V2.11.0 R3/T3.1：执行前白名单复核——模型理论上只见 specs 内工具，
+        // 但 prompt 注入/模型幻觉仍可能发出未绑定工具名；派发子 Agent 同步适用。
+        if (caller != null) {
+            boolean progressiveSkillTool = "skill_instructions".equals(req.name())
+                    && skillLibrary.shouldUseProgressive(caller.getConfig() == null
+                            ? null : caller.getConfig().getSkillIds());
+            if (!progressiveSkillTool && !agentRegistry.isToolAllowed(caller, req.name())) {
+                log.warn("[R3/T3.1] 拒绝白名单外工具：agent={}, tool={}", agentId, req.name());
+                auditService.record("agent.tool_denied", "agent", agentId,
+                        java.util.Map.of("tool", req.name(), "rule", "allowedTools"), false);
+                return String.format("[权限拒绝] 工具 '%s' 不在 Agent '%s' 的允许清单内，未执行。",
+                        req.name(), agentId);
+            }
+            // V2.11.0 R3/T3.2：路径规则 deny 优先；违规记审计并拒绝执行
+            String pathViolation = sandboxPathGuard.check(caller.getConfig(), req.name(), req.arguments());
+            if (pathViolation != null) {
+                log.warn("[R3/T3.2] {}", pathViolation);
+                auditService.record("agent.sandbox_path_denied", "agent", agentId,
+                        java.util.Map.of("tool", req.name(), "reason", pathViolation), false);
+                return "[沙箱路径拒绝] " + pathViolation + "，未执行。";
+            }
+        }
         boolean owns = false;
         if (!DispatchScope.isActive() && sessionId != null && !sessionId.isBlank() && userId != null) {
             // 仅 master 角色 Agent 建立派发上下文；非 master 不建（dispatch 工具将以未授权拒绝）
-            AgentDefinition caller = agentId != null ? agentRegistry.get(agentId) : null;
             if (caller != null && caller.getConfig() != null
                     && "master".equals(caller.getConfig().getRole())) {
                 DispatchScope.set(DispatchContext.builder()
@@ -315,6 +346,20 @@ public class AgentService implements SubAgentRunner {
                                                 String modelId, String agentId,
                                                 String sessionId, Long userId,
                                                 List<Long> knowledgeDocumentIds, Integer ragTopK) {
+        return chatStream(userMessage, systemPrompt, modelId, agentId, sessionId, userId,
+                knowledgeDocumentIds, null, ragTopK);
+    }
+
+    /**
+     * V2.11.0 R5/T5.2：新增请求级 knowledgeBaseIds（库级 scope）。
+     * 保留原 8 参重载——调用方不传时 null = 旧行为零改变。
+     */
+    public Flux<AgentStreamResponse> chatStream(String userMessage, String systemPrompt,
+                                                String modelId, String agentId,
+                                                String sessionId, Long userId,
+                                                List<Long> knowledgeDocumentIds,
+                                                List<String> knowledgeBaseIds,
+                                                Integer ragTopK) {
         String targetModel = resolveModel(modelId);
 
         List<ToolSpecification> specs;
@@ -322,6 +367,10 @@ public class AgentService implements SubAgentRunner {
         String effectiveAgentId = agentId;
         // P8b 审批管控：Agent 级审批策略（null=继承工具级默认）
         Boolean agentRequireApproval = null;
+        String agentApprovalPolicy = null;
+        // V2.11.0 R5/T5.1+T5.2：知识 scope 解析（请求 > Agent 定义 > 默认）
+        AgentKnowledgeScopeResolver.KnowledgeScope knowledgeScope;
+        AgentConfig effectiveAgentConfig = null;
 
         List<String> agentSkillIds = null;
         boolean progressiveSkills = false;
@@ -331,13 +380,15 @@ public class AgentService implements SubAgentRunner {
             if (definition == null) {
                 return Flux.error(new IllegalArgumentException("Agent 不存在: " + agentId));
             }
+            effectiveAgentConfig = definition.getConfig();
             specs = agentRegistry.getToolSpecifications(agentId);
             if (systemPromptFinal == null || systemPromptFinal.isBlank()) {
                 systemPromptFinal = definition.getSystemPrompt();
             }
             // R2：公共 Skill 指令段注入（提示词包）；R1/T1.3 自动模式决策（勾选数/注入量超阈值 → 渐进披露）
-            systemPromptFinal = skillLibrary.enrich(systemPromptFinal, agentSkillIds);
+            // V2.11.0 R5/T5.3：skillIds 先取值再注入，保证 trace 展示的加载清单与实际注入一致
             agentSkillIds = definition.getConfig() != null ? definition.getConfig().getSkillIds() : null;
+            systemPromptFinal = skillLibrary.enrich(systemPromptFinal, agentSkillIds);
             progressiveSkills = skillLibrary.shouldUseProgressive(agentSkillIds);
             skillInjectTokens = skillLibrary.estimateInjectTokens(agentSkillIds);
             // R1/T1.3：渐进模式下追加 skill_instructions 工具规格（模型按需取全文）
@@ -346,11 +397,7 @@ public class AgentService implements SubAgentRunner {
             }
             if (definition.getConfig() != null) {
                 agentRequireApproval = definition.getConfig().getRequireApproval();
-                // T5 定义级知识库绑定：chat 请求未指定文档时回退使用
-                if ((knowledgeDocumentIds == null || knowledgeDocumentIds.isEmpty())
-                        && definition.getConfig().getKnowledgeDocumentIds() != null) {
-                    knowledgeDocumentIds = definition.getConfig().getKnowledgeDocumentIds();
-                }
+                agentApprovalPolicy = definition.getConfig().getApprovalPolicy();
                 if (ragTopK == null && definition.getConfig().getRagTopK() != null) {
                     ragTopK = definition.getConfig().getRagTopK();
                 }
@@ -359,6 +406,10 @@ public class AgentService implements SubAgentRunner {
             specs = toolRegistry.getAllSpecifications();
             effectiveAgentId = null;
         }
+        // 解析优先链：请求显式绑定 > Agent 定义绑定 > 默认（无注入，V2.9.1 语义零改变）
+        knowledgeScope = knowledgeScopeResolver.resolve(
+                knowledgeDocumentIds, knowledgeBaseIds, effectiveAgentConfig);
+        knowledgeDocumentIds = knowledgeScope.getDocumentIds();
 
         // V2.8.0 R2/T2.0：Agent 编排链路自动压缩钩子（复用 ChatController T3.4 模式，失败降级不阻断）
         if (sessionId != null && !sessionId.isBlank()) {
@@ -381,9 +432,18 @@ public class AgentService implements SubAgentRunner {
         String finalSystemPrompt = systemPromptFinal;
         String finalAgentId = effectiveAgentId;
         final Boolean finalRequireApproval = agentRequireApproval;
+        final String finalApprovalPolicy = agentApprovalPolicy;
         final boolean finalProgressiveSkills = progressiveSkills;
         final int finalSkillInjectTokens = skillInjectTokens;
         final java.util.List<String> finalAgentSkillIds = agentSkillIds;
+        // V2.11.0 R5/T5.3：run 卡绑定 trace（对齐 V2.9.1 evidence/run 透出模式）
+        final Map<String, Object> bindingTrace = new java.util.LinkedHashMap<>();
+        Map<String, Object> scopeTrace = new java.util.LinkedHashMap<>();
+        scopeTrace.put("source", knowledgeScope.getSource());
+        scopeTrace.put("knowledgeBaseIds", knowledgeScope.getKnowledgeBaseIds());
+        scopeTrace.put("documentIds", knowledgeScope.getDocumentIds());
+        bindingTrace.put("knowledgeScope", scopeTrace);
+        bindingTrace.put("skillIds", agentSkillIds == null ? List.of() : agentSkillIds);
 
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
@@ -441,15 +501,21 @@ public class AgentService implements SubAgentRunner {
                         run.put("retrieveMs", retrieveMs);
                         run.put("evidenceCount", hit);
                         run.put("steps", steps);
+                        // V2.11.0 R5/T5.3：绑定命中清单随 run 摘要透出（前端展示随下批次）
+                        run.putAll(bindingTrace);
                         sink.next(AgentStreamResponse.rag(hit, evidenceOut, run));
                         log.info("RAG 注入：docs={}, hits={}", finalKnowledgeIds, hit);
                     } else {
-                        sink.next(AgentStreamResponse.rag(0));
+                        Map<String, Object> run = new java.util.LinkedHashMap<>();
+                        run.putAll(bindingTrace);
+                        sink.next(AgentStreamResponse.rag(0, run));
                         log.info("RAG 无命中：docs={}", finalKnowledgeIds);
                     }
                 } catch (Exception e) {
                     log.warn("RAG 检索失败（降级继续）：{}", e.getMessage());
-                    sink.next(AgentStreamResponse.rag(-1));
+                    Map<String, Object> run = new java.util.LinkedHashMap<>();
+                    run.putAll(bindingTrace);
+                    sink.next(AgentStreamResponse.rag(-1, run));
                 }
             }
 
@@ -616,7 +682,7 @@ public class AgentService implements SubAgentRunner {
                                 toolCallId, req.name(),
                                 toolRegistry.getDescription(req.name()),
                                 AgentTextUtils.parseArgs(req.arguments()), finalAgentId, null,
-                                finalRequireApproval);
+                                finalRequireApproval, finalApprovalPolicy);
 
                         String result;
                         switch (approval.getStatus()) {
@@ -731,12 +797,21 @@ public class AgentService implements SubAgentRunner {
     private AgentResult executeLoop(String modelId, String systemPrompt, String userMessage,
                                     List<ToolSpecification> specs, int maxIterations,
                                     String agentId, String sessionId, Long userId) {
-        return executeLoop(modelId, systemPrompt, userMessage, specs, maxIterations, agentId, sessionId, null, userId);
+        return executeLoop(modelId, systemPrompt, userMessage, specs, maxIterations,
+                agentId, sessionId, null, null, userId);
     }
 
     private AgentResult executeLoop(String modelId, String systemPrompt, String userMessage,
                                     List<ToolSpecification> specs, int maxIterations,
                                     String agentId, String sessionId, Boolean agentRequireApproval, Long userId) {
+        return executeLoop(modelId, systemPrompt, userMessage, specs, maxIterations,
+                agentId, sessionId, agentRequireApproval, null, userId);
+    }
+
+    private AgentResult executeLoop(String modelId, String systemPrompt, String userMessage,
+                                    List<ToolSpecification> specs, int maxIterations,
+                                    String agentId, String sessionId, Boolean agentRequireApproval,
+                                    String approvalPolicy, Long userId) {
         List<ChatMessage> messages = new ArrayList<>();
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             messages.add(SystemMessage.from(systemPrompt));
@@ -812,7 +887,8 @@ public class AgentService implements SubAgentRunner {
                         : "tc-" + toolCallCounter.incrementAndGet();
                 var approval = approvalWaiter.gateway().check(toolCallId, req.name(),
                         toolRegistry.getDescription(req.name()),
-                        AgentTextUtils.parseArgs(req.arguments()), agentId, sessionId, agentRequireApproval);
+                        AgentTextUtils.parseArgs(req.arguments()), agentId, sessionId,
+                        agentRequireApproval, approvalPolicy);
 
                 String result;
                 switch (approval.getStatus()) {

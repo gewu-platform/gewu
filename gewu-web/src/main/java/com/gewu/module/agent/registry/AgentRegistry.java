@@ -162,7 +162,36 @@ public class AgentRegistry {
         if (definition == null) {
             return Collections.emptyList();
         }
-        return toolRegistry.getSpecifications(definition.getToolIds());
+        List<dev.langchain4j.agent.tool.ToolSpecification> bound =
+                toolRegistry.getSpecifications(definition.getToolIds());
+        // V2.11.0 R3/T3.1：allowedTools 是定义级第二道白名单（null/空 = 不额外限制）。
+        // 与 toolIds 取交集——白名单外工具对 LLM 不可见。
+        java.util.List<String> allowedTools = definition.getConfig() != null
+                ? definition.getConfig().getAllowedTools() : null;
+        if (allowedTools == null || allowedTools.isEmpty()) {
+            return bound;
+        }
+        java.util.Set<String> allowed = new java.util.HashSet<>(allowedTools);
+        return bound.stream().filter(spec -> allowed.contains(spec.name())).toList();
+    }
+
+    /**
+     * V2.11.0 R3/T3.1：执行前白名单复核（deep defense）——模型理论上只能请求 specs 内的工具，
+     * 但 prompt 注入/模型幻觉仍可能发出未绑定工具名；派发子 Agent 亦复用本判定。
+     *
+     * @return true = 该工具在 definition.toolIds ∩ allowedTools 内
+     */
+    public boolean isToolAllowed(AgentDefinition definition, String toolName) {
+        if (definition == null || toolName == null) {
+            return false;
+        }
+        List<String> bound = definition.getToolIds();
+        if (bound == null || bound.isEmpty() || !bound.contains(toolName)) {
+            return false;
+        }
+        List<String> allowedTools = definition.getConfig() != null
+                ? definition.getConfig().getAllowedTools() : null;
+        return allowedTools == null || allowedTools.isEmpty() || allowedTools.contains(toolName);
     }
 
     /**

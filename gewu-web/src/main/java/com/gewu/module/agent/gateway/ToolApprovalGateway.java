@@ -98,6 +98,23 @@ public class ToolApprovalGateway {
     public ApprovalResult check(String toolCallId, String toolName, String toolDescription,
                                 Map<String, Object> params, String agentId, String sessionId,
                                 Boolean agentRequireApproval) {
+        return check(toolCallId, toolName, toolDescription, params, agentId, sessionId,
+                agentRequireApproval, null);
+    }
+
+    /**
+     * V2.11.0 R3/T3.3：审批策略细化（优先级高于 requireApproval）。
+     *
+     * <ul>
+     *   <li>{@code all}——所有工具调用审批</li>
+     *   <li>{@code dangerous}——仅 DANGEROUS 风险级（写操作）或未登记风险级的工具审批</li>
+     *   <li>{@code none}——全部免审批（管理员审批队列/审批端点保留不变）</li>
+     *   <li>{@code null}——沿用既有 requireApproval + DANGEROUS 管理员兜底语义</li>
+     * </ul>
+     */
+    public ApprovalResult check(String toolCallId, String toolName, String toolDescription,
+                                Map<String, Object> params, String agentId, String sessionId,
+                                Boolean agentRequireApproval, String approvalPolicy) {
         // 1. 已审批放行
         if (approvedCache.remove(toolCallId) != null) {
             return ApprovalResult.builder()
@@ -115,10 +132,56 @@ public class ToolApprovalGateway {
                 .sessionId(sessionId)
                 .build();
 
+        // 2. V2.11.0 R3/T3.3：新审批策略优先；未知策略值回落旧语义（不因配置 typo 改变默认行为）
+        if (approvalPolicy != null && !approvalPolicy.isBlank()) {
+            String policy = approvalPolicy.trim().toLowerCase(java.util.Locale.ROOT);
+            boolean needApproval;
+            String reason;
+            switch (policy) {
+                case "all" -> {
+                    needApproval = true;
+                    reason = "Agent 审批策略 all：全部工具调用需审批";
+                }
+                case "dangerous" -> {
+                    // 风险分级来源存在时按 ToolRisk 判定；未登记的工具按写操作高危归类（安全兜底）
+                    needApproval = riskSource == null || !riskSource.has(toolName)
+                            || riskSource.getRisk(toolName)
+                            == com.gewu.module.agent.tools.ToolRisk.DANGEROUS;
+                    reason = "Agent 审批策略 dangerous：高危/未分级工具需审批";
+                }
+                case "none" -> {
+                    needApproval = false;
+                    reason = "Agent 审批策略 none：免审批（管理员审批通道保留）";
+                }
+                default -> {
+                    log.warn("[ApprovalGateway] 未知审批策略 '{}'，回落既有 requireApproval 语义", approvalPolicy);
+                    return checkLegacy(toolCallId, toolName, request, agentRequireApproval);
+                }
+            }
+            if (needApproval) {
+                pendingApprovals.put(toolCallId, request);
+                log.info("[ApprovalGateway] 需要审批：tool={}, toolCallId={}, 原因={}", toolName, toolCallId, reason);
+                return ApprovalResult.builder()
+                        .status(ApprovalStatus.APPROVAL_REQUIRED).message("需要审批: " + reason)
+                        .request(request).build();
+            }
+            return ApprovalResult.builder()
+                    .status(ApprovalStatus.AUTO_APPROVED).message("自动放行：" + reason).build();
+        }
+
+        return checkLegacy(toolCallId, toolName, request, agentRequireApproval);
+    }
+
+    /**
+     * 既有审批语义（V2.11.0 前）：DANGEROUS 无条件审批（管理员兜底）→ requireApproval → 工具级默认。
+     */
+    private ApprovalResult checkLegacy(String toolCallId, String toolName,
+                                       ApprovalRequest request, Boolean agentRequireApproval) {
         // V2.1.0 B1/T1.3：DANGEROUS 风险级无条件需审批（优先级高于工具级白名单与 Agent 策略）
         if (riskSource != null && riskSource.getRisk(toolName)
                 == com.gewu.module.agent.tools.ToolRisk.DANGEROUS) {
-            request.setToolDescription("[高危] " + (toolDescription == null ? toolName : toolDescription));
+            String desc = request.getToolDescription();
+            request.setToolDescription("[高危] " + (desc == null ? toolName : desc));
             pendingApprovals.put(toolCallId, request);
             log.info("[ApprovalGateway] 需要审批：tool={}, toolCallId={}, 原因=风险级 DANGEROUS", toolName, toolCallId);
             return ApprovalResult.builder()

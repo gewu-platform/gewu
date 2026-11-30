@@ -123,6 +123,11 @@ public class AgentStreamResponse {
                 .evidence(evidence).run(run).build();
     }
 
+    /** RAG 无命中/失败事件（V2.11.0 R5/T5.3）：带绑定 trace 摘要 */
+    public static AgentStreamResponse rag(int hits, Map<String, Object> run) {
+        return AgentStreamResponse.builder().eventType("rag").ragHits(hits).run(run).build();
+    }
+
     /** done 带 token 统计（P8a 会话模式多轮合计） */
     public static AgentStreamResponse done(String finalAnswer, int iterationCount,
                                            List<String> toolsUsed, String modelId,

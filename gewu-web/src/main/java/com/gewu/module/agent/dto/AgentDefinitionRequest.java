@@ -59,6 +59,23 @@ public class AgentDefinitionRequest {
     /** T5 默认检索条数 */
     private Integer ragTopK;
 
+    /** V2.11.0 R5/T5.2：库级知识绑定（单层知识库仅支持 "default" = 全库文档集合） */
+    private java.util.List<String> knowledgeBaseIds;
+
+    // ==================== V2.11.0 P2：R3 工具权限策略 ====================
+
+    /** R3/T3.1 工具白名单：null/空=不额外限制；非空=仅列表内工具可见可执行 */
+    private java.util.List<String> allowedTools;
+
+    /** R3/T3.2 路径白名单（glob，deny 优先）：null/空=不限制 */
+    private java.util.List<String> sandboxPathAllowlist;
+
+    /** R3/T3.2 路径黑名单（glob，deny 优先）：null/空=不限制 */
+    private java.util.List<String> sandboxPathDenylist;
+
+    /** R3/T3.3 审批策略：all / dangerous / none；null=沿用 requireApproval 语义 */
+    private String approvalPolicy;
+
     // ==================== V2.0.0 R1 多 Agent 主从编排 ====================
 
     /** 角色：未设置=普通 Agent；master=可派发子 Agent */

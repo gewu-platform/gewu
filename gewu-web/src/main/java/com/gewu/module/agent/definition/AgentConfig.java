@@ -44,6 +44,38 @@ public class AgentConfig {
     /** T5 定义级默认检索条数（1-10，空 = 编排层默认 4） */
     private Integer ragTopK;
 
+    /**
+     * V2.11.0 R5/T5.2：库级知识绑定（单层知识库当前仅支持 "default" = 全库文档集合）。
+     * null/空 = 未绑定，沿用既有文档级绑定/全库检索语义。
+     */
+    private java.util.List<String> knowledgeBaseIds;
+
+    // ==================== V2.11.0 P2：R3 工具权限策略 ====================
+
+    /**
+     * R3/T3.1 工具白名单：null/空 = 不额外限制（沿用 definition.toolIds 既有语义）；
+     * 非空 = 仅列表内工具可见可执行（与 toolIds 取交集）。
+     */
+    private java.util.List<String> allowedTools;
+
+    /**
+     * R3/T3.2 沙箱路径白名单（glob 语法，deny 优先）：
+     * null/空 = 不限制；非空 = 工具调用参数中的路径必须命中任一规则。
+     */
+    private java.util.List<String> sandboxPathAllowlist;
+
+    /**
+     * R3/T3.2 沙箱路径黑名单（glob 语法，deny 优先）：
+     * null/空 = 不限制；非空 = 命中任一规则即拒绝执行。
+     */
+    private java.util.List<String> sandboxPathDenylist;
+
+    /**
+     * R3/T3.3 审批策略：all=全部审批 / dangerous=仅高危(写操作)工具审批 / none=免审批；
+     * null = 沿用既有 requireApproval 语义（含 DANGEROUS 无条件审批的管理员兜底）。
+     */
+    private String approvalPolicy;
+
     // ==================== V2.0.0 R1 多 Agent 主从编排 ====================
 
     /** 角色：未设置=普通 Agent；master=可派发子 Agent */
