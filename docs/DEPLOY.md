@@ -560,6 +560,18 @@ Successfully applied 1 migration to schema "public", now at version v3
 设计取舍：delta 流逐 token 传输，PII 可能跨 chunk 无法稳定命中，脱敏只作用于 done 事件终稿与会话留档（同源一致）；
 自定义正则非法时启动日志告警并跳过该规则（不阻断启动）。
 
+### 运行时加固（V2.12.1）
+
+> 异步派发与调度的幂等/超时/重试三件（详见 ARCHITECTURE.md 对应节）。均默认向后兼容：幂等键 NULL 与既有调用零改变，重试默认关闭。
+
+| 环境变量/配置 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_TASK_EXEC_TIMEOUT_MS` | `600000` | 异步任务执行超时预算（毫秒）；`0`=关闭看门狗。超时任务标记 `failed('exec timeout')` + 审计 `agent.exec_timeout`；对执行线程尽力 interrupt **不强杀**；排队等待不计入执行时长 |
+| `GEWU_SCHEDULE_RETRY_MAX` | `0`（关） | 调度触发失败额外重试次数；建议生产置 `1`。重试幂等键加 `:attempt-N` 后缀，重试次数经调度器日志留档 |
+| `GEWU_SCHEDULE_RETRY_BACKOFF_MS` | `30000` | 重试指数退避基线毫秒（`×2^(attempt-1)`）；睡眠在调度器线程上执行，重试上限有界故阻塞有界 |
+
+数据库：V12 迁移为 `task_runtime` 加 `idempotency_key VARCHAR(128)` + 唯一部分索引（`WHERE idempotency_key IS NOT NULL`），升级只跑增量 SQL（与 init.sql 双轨同步）。
+
 ### 健康检查语义（V2.2.0）
 
 | 环境变量 | 默认 | 说明 |

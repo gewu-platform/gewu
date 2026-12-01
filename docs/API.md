@@ -131,6 +131,7 @@
 - **受理**：授权校验（allowedWorkers/深度防护）同步完成后，任务入独立线程池执行并写入 `task_runtime`（状态 queued→running→completed/failed），立即返回 `runId`；四态生命周期事件（`subagent_started/running/completed/failed`）与 task_runtime 同 runId 串联，主会话 SSE 流照常推送。
 - **认领**：父 Agent 下一轮工具循环可调用 `task_status(runId)`（查询状态/耗时/失败原因，可轮询）与 `task_result(runId)`（completed 返回结果摘要；failed 返回原因；未完成提示等待）。两个工具只读 task_runtime，SAFE 风险级，需在 Agent 定义 tool_ids 中勾选。
 - **重启恢复**（T1.4）：应用启动时扫描 `task_runtime` 中 running 孤儿统一标记 `failed` + `errorMsg='server restart'`（简版恢复，不做断点续跑）。
+- **执行超时预算**（V2.12.1 T3）：异步任务受理后注册看门狗，`GEWU_TASK_EXEC_TIMEOUT_MS`（默认 600000=10 分钟，`0`=关闭）内仍在 running 标记 `failed('exec timeout')` + 审计 `agent.exec_timeout`，执行线程尽力 interrupt 不强杀（详见定时调度节「运行时加固」）；调度触发受理另带确定性幂等键（V2.12.1 T1/T2，`task_runtime.idempotency_key`，重复投递不重复执行）。
 
 > 同步/异步行为差异：同步派发的工具返回值就是子 Agent 执行结果（阻塞至完成）；异步派发返回受理回执（runId + 认领指引），结果需经 `task_result` 认领或消费 SSE 生命周期事件获取，本会话工具循环不阻塞。
 
@@ -393,6 +394,12 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | GET | `/api/schedules/{id}/runs` | 最近触发历史（task_runtime 留档，含 status/durationMs/errorMsg，`limit` 默认 20） |
 
 **触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。`workflow_run` 触发的 `runId` 同时写入 `task_runtime.run_id` 与 `workflow_runtime.run_id`（V11），两表同键。
+
+**运行时加固（V2.12.1）**：
+
+- **触发幂等（T1/T2）**：每次触发以确定性幂等键 `schedule:{id}:{scheduledTick 毫秒}`（本轮 `next_run_at` 时间戳）受理留档（`task_runtime.idempotency_key`，迁移 V12 唯一部分索引）。同一触发点被重复投递（调度器重试/多实例双跳/`next_run_at` 回写失败后的下轮重扫）时，幂等键命中既有受理行，返回既有 `runId` 且**不重复执行**；幂等键为 NULL 的行（既有调用路径）行为零改变（NULL 不参与唯一约束）。
+- **触发重试（T4）**：触发失败（留档终态 failed：受理前失败或同步工作流执行失败）按指数退避重试，`GEWU_SCHEDULE_RETRY_MAX` 次（默认 `0`=关闭，建议生产置 `1`），退避基线 `GEWU_SCHEDULE_RETRY_BACKOFF_MS`（默认 `30000`），第 N 次重试幂等键加 `:attempt-N` 后缀。未受理（未留档）不重试；`agent_message` 异步受理成功即视为触发成功，受理后的异步执行失败不做调度级重试。重试次数经调度器日志留档。
+- **执行超时预算（T3）**：异步派发任务受理后注册看门狗，`GEWU_TASK_EXEC_TIMEOUT_MS`（默认 `600000`=10 分钟，`0`=关闭）内仍在 running 的任务标记 `failed('exec timeout')` 并记审计（`agent.exec_timeout`）；对执行线程**尽力 interrupt 不强杀**——不响应中断的任务线程可能继续占用至自然结束，但其结果写入会被状态机拒绝（终态不可迁移）。排队等待不计入执行时长，看门狗仅对已进入 running 的行生效。
 
 **agent_message 真实执行（V2.12.0 R5 T5.1/T5.2）**：触发时以调度创建者身份（`creator_id` 用户名 → `userId`）经 `AsyncTaskDispatcher` 异步受理派发：`task_runtime` 受理行 task_type=`agent_message`（受理来源 `schedule:{id}`，runId 与生命周期事件/子会话同键串联）；message 取自 payloadRef JSON。token 消耗归属调度创建者（子会话/llm_call_log 按 creator userId 落库）。无人值守策略：派发上下文 `unattended=true`——执行中审批类工具（含 DANGEROUS 兼底）自动跳过并留档（audit `agent.unattended_tool_skipped`），绝不挂死；**手动 chat 链路审批语义零改变**。无既有会话时由派发链路创建临时子会话（mode=agent，`parent_session_id='schedule:{id}'` 留档标注）；受理前失败（载荷非法/创建者不存在）仍以 failed 留档保证触发历史完整。
 

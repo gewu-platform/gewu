@@ -58,6 +58,15 @@ langchain4j:
   models:
     # 火山引擎方舟（Coding Plan Lite - 推理接入点）
     # modelName 使用控制台创建的端点 ID
+    newapi:
+      provider: openai
+      baseUrl: http://172.16.1.13:3000/v1
+      apiKey: ${NEWAPI_API_KEY:}
+      modelName: glm-5.3-flash
+      temperature: 0.7
+      capability: text
+      description: "NewAPI 自建网关（OpenAI 兼容，评测/备用模型）"
+
     volc-lite-endpoint:
       provider: volcengine
       baseUrl: https://ark.cn-beijing.volces.com/api/v3
@@ -207,6 +216,17 @@ gewu:
   pii-redact:
     enabled: ${GEWU_PII_REDACT_ENABLED:false}
     rules: ${GEWU_PII_REDACT_RULES:phone,idcard,email}
+  # V2.12.1 T3：异步任务执行超时预算（毫秒；0=关闭看门狗，默认 600000=10 分钟）。
+  # 超时任务标记 failed('exec timeout') 并记审计 agent.exec_timeout；对执行线程尽力
+  # interrupt（不强杀）；排队等待不计入执行时长
+  task:
+    exec-timeout-ms: ${GEWU_TASK_EXEC_TIMEOUT_MS:600000}
+  # V2.12.1 T4：调度触发失败重试（指数退避）。retry-max=额外重试次数（0=关闭默认，建议生产 1）；
+  # 重试幂等键加 :attempt-N 后缀；退避 = retry-backoff-ms × 2^(attempt-1)，
+  # 睡眠在调度器线程上执行（与同步执行工作流阻塞 tick 的既有取舍一致）
+  schedule:
+    retry-max: ${GEWU_SCHEDULE_RETRY_MAX:0}
+    retry-backoff-ms: ${GEWU_SCHEDULE_RETRY_BACKOFF_MS:30000}
   redis:
     # U4：Redis 总开关（false 全走原 DB/内存路径；true 时 Redis 不可达自动降级）
     enabled: ${GEWU_REDIS_ENABLED:true}

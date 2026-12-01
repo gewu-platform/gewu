@@ -167,6 +167,11 @@ AsyncTaskDispatcher（dispatch 包，独立线程池 4 线程 daemon + 无界队
 启动监听：TaskRuntimeRecovery（ApplicationReadyEvent）→ running 孤儿标记 failed('server restart')
 ```
 
+**V2.12.1 运行时加固（T1/T3）**：
+
+- **幂等受理**：`submit` 新增带幂等键重载——同键重复受理（调度触发去重）不新建任务、不重复执行，返回既有行 runId；幂等键落 `task_runtime.idempotency_key`（V12 唯一部分索引，NULL 行互不冲突、既有调用零改变）；幂等键超长截断 128。
+- **执行超时看门狗**：受理后注册（`gewu.task.exec-timeout-ms`，默认 600000=10 分钟，`0`=关闭）——超时仍在 running 的行标记 `failed('exec timeout')` + 审计 `agent.exec_timeout`；对执行线程**尽力 interrupt 不强杀**（不响应中断的线程可能占用至自然结束，但结果写入被终态不可迁移语义拒绝）；排队等待不计执行时长，看门狗仅对已进入 running 的行生效。强制回收线程属多实例/池治理范畴（V3.0.0 R6），本版本不做。
+
 **关键设计约束**：
 
 1. **同步默认零改变**：`SubAgentRunner` 新增 4 参重载（外部 runId），3 参默认实现委托（内部生成 runId）；AgentService 覆盖 4 参，runId 为空时行为与 V2.10.0 完全一致。
@@ -202,6 +207,8 @@ ScheduleController（/api/schedules，SecurityConfig 强制 ROLE_ADMIN）
 ```
 
 **时间基线**：下一触发点以 max(now, 本轮应触发 next_run_at) 为起点计算，慢轮询不产生快进连锁触发；重启后错过的时间窗不补跑（取舍：避免重启突发风暴，补跑列为候选）。
+
+**V2.12.1 运行时加固（T2/T4）**：触发受理带确定性幂等键 `schedule:{id}:{scheduledTick 毫秒}`（本轮 next_run_at 时间戳；重试加 `:attempt-N` 后缀）——同一触发点被重复投递（调度器重试/多实例双跳/next_run_at 回写失败后的下轮重扫）命中幂等键，不重复执行。触发失败（留档终态 failed）按指数退避重试：`gewu.schedule.retry-max` 次（默认 `0`=关闭，建议生产置 `1`）、退避基线 `gewu.schedule.retry-backoff-ms`（默认 30000，指数 `×2^(attempt-1)`，睡眠在调度器线程上执行——与同步执行工作流阻塞 tick 同一取舍，重试上限有界）；未受理（未留档）不重试，`agent_message` 异步受理成功即视为触发成功。重试次数经调度器日志留档。单实例语义不变（多实例锁属 V3.0.0 R6）。
 
 **TaskRuntimeService 扩展**：新增公共方法 `listByParentSession(parentSessionId, limit)`（T2.3 触发历史查询入口，只读，不改既有状态机语义）。
 
@@ -278,7 +285,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 | `llm_call_log` | LLM 调用日志（user_id/template_name/tokens/cost/latency，T6 聚合源） |
 | `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 pgvector 向量列 + V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引） |
 | `memory_entry` | 长期记忆（V2.11.0 R4，迁移 V8；fact/preference/decision，pgvector(2048) 可空 + embedding_status，enabled 过滤） |
-| `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责） |
+| `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责）；V2.12.1 增 `idempotency_key`（V12 唯一部分索引，调度触发去重） |
 | `schedule` | 定时调度（V2.11.0 R2，迁移 V9；cron/固定间隔二选一，载荷 workflow_run/agent_message） |
 | `llm_provider` | 模型配置中心（chat|embedding 双类型，AES 密文，激活唯一部分索引） |
 | `prompt_template` | 提示词模板（版本化） |
