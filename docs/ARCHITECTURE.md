@@ -30,7 +30,7 @@ gewu/
 │           ├── mcp/            MCP 客户端与桥接（V1.1.0 C3）→ agent
 │           ├── plugin/         插件仓库（V2.0.0）→ mcp
 │           ├── prompt/         提示词模板（版本化）
-│           ├── evals/          检索质量评测 runner + 基线门禁（V2.12.0 R1）→ knowledge, setting
+│           ├── evals/          检索质量评测 runner + 基线门禁 + 回答质量黄金集（V2.12.0 R1/R4）→ knowledge, setting, agent
 │           └── workflow/       工作流引擎（V2.9.0 R2）→ agent（仅事件契约 DTO）, client, knowledge
 ├── database/gewu-init.sql   单文件真相源（幂等，可重跑 0 ERROR）
 ├── database/migrations/     Flyway 增量（已有库升级路径）
@@ -46,7 +46,7 @@ audit     → (独立)
 auth      → user
 chat      → monitor, user
 knowledge → setting
-evals     → knowledge(检索入口/评测 runner), setting(嵌入探针)
+evals     → knowledge(检索入口/评测 runner/回答语境检索), setting(嵌入探针), agent(回答链路 chatSimple)
 memory    → knowledge(仅 RRF/分词工具类), setting(嵌入服务)
 mcp       → agent
 monitor   → user
@@ -178,7 +178,7 @@ AsyncTaskDispatcher（dispatch 包，独立线程池 4 线程 daemon + 无界队
 
 新包 `com.gewu.module.schedule`，与 agent/dispatch 既有类零侵入（仅调用 `TaskRuntimeService` 公共接口）；表 `schedule`（迁移 `V9__schedule.sql` + init.sql 双轨同步）。
 
-**取舍记录**（V2.11.0-PLAN R2）：cron 解析用 Spring 自带 `CronExpression`，不引 Quartz/cron-utils 新依赖；不做复杂依赖 DAG；`agent_message` 载荷类型本批次仅预留枚举——触发时登记一行 failed 留档（统一文案「执行链路待后续批次接入」），避免与 agent 链路耦合过深。
+**取舍记录**（V2.11.0-PLAN R2）：cron 解析用 Spring 自带 `CronExpression`，不引 Quartz/cron-utils 新依赖；不做复杂依赖 DAG。`agent_message` 载荷类型 V2.11.0 仅预留枚举，V2.12.0 R5 已替换为真实执行（见上）；受理前失败（载荷非法/创建者不存在/未指定目标 Agent）仍以 failed 留档保证触发历史完整。
 
 ```
 ScheduleService（自管单线程 ScheduledExecutorService，tick 10s daemon）
@@ -188,7 +188,12 @@ ScheduleService（自管单线程 ScheduledExecutorService，tick 10s daemon）
 ScheduleExecutionService（触发执行 + task_runtime 留档）
   ├─ workflow_run：recordQueued(task_type=workflow 首次落用) → markRunning → WorkflowEngine.run
   │                → markCompleted(outputJson) / markFailed(errorMsg)
-  ├─ agent_message：预留语义，直接登记 failed 留档（文案见类注释）
+  ├─ agent_message：V2.12.0 R5 真实执行——解析 payloadRef JSON（{"agent":...,"message":...}）
+  │                → creator_id 用户名→userId → AsyncTaskDispatcher.submit(task_type=agent_message)
+  │                异步受理（task_runtime 留档同款，runId 与生命周期事件/临时子会话串联，
+  │                token 消耗归属创建者）；DispatchContext.unattended=true（T5.2）：
+  │                执行中审批类工具自动跳过并留档（audit agent.unattended_tool_skipped），
+  │                绝不挂死；手动 chat 链路审批语义零改变（受理前失败仍 failed 留档）
   └─ 受理来源约定：parent_session_id='schedule:{id}'（触发历史查询键）
         ▼
 ScheduleController（/api/schedules，SecurityConfig 强制 ROLE_ADMIN）

@@ -303,12 +303,16 @@ public class AgentService implements SubAgentRunner {
         log.info("[Dispatch] 子会话已建：child={}, worker={}, parentSession={}",
                 childSessionId, workerAgentId, parentSessionId);
         // 子 Agent 免审批（编排场景无人值守，同步执行无审批通道，要求审批会永久挂起）；
-        // 置位 ACTIVE：子执行内再调 agent_dispatch 被 executeWithDispatch/dispatch 双层拒绝
+        // V2.12.0 R5/T5.2：调度触发链路（unattended=true）不传 requireApproval=FALSE——
+        // 改走网关无人值守策略：审批类工具自动跳过并留档（含 DANGEROUS 兼底），绝不挂死；
+        // 手动派发（unattended≠true）保持 FALSE 语义零改变
         DispatchScope.markActive();
         // V2.10.0 R1：子执行真正开始（会话就绪、免审批置位后）
         lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
                 "subagent_running", runId, workerAgentId, childSessionId, null, startedAtMs, null));
         try {
+            // V2.12.0 R5/T5.2：unattended 透传执行循环——审批类工具自动跳过并留档
+            boolean unattended = ctx != null && ctx.isUnattended();
             AgentResult result = executeLoop(
                     def.getConfig() != null && def.getConfig().getModelId() != null
                             ? def.getConfig().getModelId() : langChain4jConfig.getActiveModel(),
@@ -319,7 +323,8 @@ public class AgentService implements SubAgentRunner {
                             def.getConfig() != null ? def.getConfig().getSkillIds() : null),
                     def.getConfig() != null && def.getConfig().getMaxIterations() != null
                             ? def.getConfig().getMaxIterations() : MAX_ITERATIONS,
-                    workerAgentId, childSessionId, Boolean.FALSE, null, parentUserId, runId);
+                    workerAgentId, childSessionId,
+                    unattended ? null : Boolean.FALSE, null, parentUserId, runId, unattended);
             log.info("[Dispatch] 子 Agent 执行完成：worker={}, child={}, iterations={}, toolsUsed={}",
                     workerAgentId, childSessionId, result.getIterationCount(), result.getToolsUsed());
             lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
@@ -861,6 +866,21 @@ public class AgentService implements SubAgentRunner {
                                     List<ToolSpecification> specs, int maxIterations,
                                     String agentId, String sessionId, Boolean agentRequireApproval,
                                     String approvalPolicy, Long userId, String runId) {
+        return executeLoop(modelId, systemPrompt, userMessage, specs, maxIterations,
+                agentId, sessionId, agentRequireApproval, approvalPolicy, userId, runId, false);
+    }
+
+    /**
+     * V2.12.0 R2/T2.0：带 runId 的执行循环——runId 为轮次统一 trace 标识
+     * （子代理传自身派发 runId 作子 span），可为 null（无来源链路零改变）。
+     *
+     * <p>V2.12.0 R5/T5.2：unattended=true（仅调度触发链路）时审批类工具自动跳过并留档；
+     * 手动链路恒为 false，审批语义零改变。</p>
+     */
+    private AgentResult executeLoop(String modelId, String systemPrompt, String userMessage,
+                                    List<ToolSpecification> specs, int maxIterations,
+                                    String agentId, String sessionId, Boolean agentRequireApproval,
+                                    String approvalPolicy, Long userId, String runId, boolean unattended) {
         List<ChatMessage> messages = new ArrayList<>();
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             messages.add(SystemMessage.from(systemPrompt));
@@ -934,10 +954,15 @@ public class AgentService implements SubAgentRunner {
             for (ToolExecutionRequest req : aiMessage.toolExecutionRequests()) {
                 String toolCallId = req.id() != null ? req.id()
                         : "tc-" + toolCallCounter.incrementAndGet();
-                var approval = approvalWaiter.gateway().check(toolCallId, req.name(),
-                        toolRegistry.getDescription(req.name()),
-                        AgentTextUtils.parseArgs(req.arguments()), agentId, sessionId,
-                        agentRequireApproval, approvalPolicy);
+                var approval = unattended
+                        ? approvalWaiter.gateway().check(toolCallId, req.name(),
+                                toolRegistry.getDescription(req.name()),
+                                AgentTextUtils.parseArgs(req.arguments()), agentId, sessionId,
+                                agentRequireApproval, approvalPolicy, true)
+                        : approvalWaiter.gateway().check(toolCallId, req.name(),
+                                toolRegistry.getDescription(req.name()),
+                                AgentTextUtils.parseArgs(req.arguments()), agentId, sessionId,
+                                agentRequireApproval, approvalPolicy);
 
                 String result;
                 switch (approval.getStatus()) {
@@ -954,6 +979,24 @@ public class AgentService implements SubAgentRunner {
                         }
                         result = String.format(
                                 "[需要审批] 工具 '%s' 等待用户确认。toolCallId: %s", req.name(), toolCallId);
+                    }
+                    case UNATTENDED_SKIPPED -> {
+                        // V2.12.0 R5/T5.2：无人值守——调度触发链路审批类工具自动跳过并留档，绝不挂死
+                        String reason = approval.getMessage();
+                        log.warn("[Dispatch] 无人值守跳过审批类工具：agent={}, tool={}, 原因={}",
+                                agentId, req.name(), reason);
+                        try {
+                            auditService.record("agent.unattended_tool_skipped", "schedule",
+                                    sessionId,
+                                    Map.of("tool", req.name(), "agentId",
+                                            agentId == null ? "" : agentId, "reason",
+                                            reason == null ? "" : reason), false);
+                        } catch (Exception auditEx) {
+                            log.warn("[Dispatch] 无人值守跳过留档失败（不阻断）：{}", auditEx.getMessage());
+                        }
+                        result = String.format(
+                                "[无人值守跳过] 工具 '%s' 需要审批，调度触发链路无人值守已自动跳过并留档（%s）。",
+                                req.name(), reason == null ? "" : reason);
                     }
                     default -> result = String.format("[审批拒绝] 工具 '%s' 被用户拒绝执行。", req.name());
                 }

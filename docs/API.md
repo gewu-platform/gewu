@@ -197,6 +197,7 @@
 |---|---|---|
 | POST | `/run?updateBaseline=false` | 执行检索评测（进程内调 Service 层）：逐条调 `hybridSearch` 计算 recall@4 与 MRR；报告标注本次实际生效检索路径（`pathMode`：`vector`/`bm25-only`/`unavailable`），并与 `baseline.json` 同层基线比对；`message` 含门禁结论 |
 | POST | `/run?updateBaseline=true` | 显式把本次结果写入同层基线快照（防顺手刷基线，跳过门禁比对；两路均不可用时拒绝写基线） |
+| POST | `/run-answer?updateBaseline=false` | **V2.12.0 R4 T4.2 回答质量评测**：逐条走真实回答链路（检索注入 + `AgentService.chatSimple`），规则要点匹配计分（要点级 recall），门禁指标 `meanPointRecall` 与 `answer-golden-baseline.json` 的 `answer` 层基线比对（阈值规则同检索门禁）。本端点才走真实 LLM（消耗不归属对话用户）；无基线时 NO_BASELINE 不判失败 |
 
 返回体核心字段（`data`）：
 
@@ -219,6 +220,8 @@
 - 门禁阈值：recall@4 相对同层基线绝对下降 > 5% → `passed=false`（调用方据此判退出码）。
 - 路径分层比对：向量路可用性翻转时只与 `bm25-only` 层基线比对，防误报；某层无基线时 `passed=true`（NO_BASELINE）。
 - 双入口另一侧：test-profile runner `GEWU_EVALS_ENABLED=true mvn -o test -Dtest=RetrievalEvalGateTest`（无 HTTP 依赖）。
+
+**回答质量黄金集（V2.12.0 R4）**：黄金集 `database/evals/cases/answer-golden.json`（首批 24 条，复用 P0 语料四类场景，标注格式 query + expectPoints[{point, keywords[]}]）；评分规则：要点命中任一 keywords 变体（转小写+去空白归一化子串）即计分，单条得分 = 命中要点/要点总数，门禁指标 = 全集平均要点召回。LLM-as-judge 仅预留 `AnswerJudge` 接口不实现。无 LLM 环境经 `gewu.evals.answer-generator=stub` 切换检索回显 stub（纯单测直接向 `AnswerEvalService` 注入 stub 生成器）。
 
 ---
 
@@ -380,16 +383,18 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 
 ## 定时调度（/api/schedules，仅 ROLE_ADMIN，V2.11.0 R2）
 
-cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数二选一；载荷绑定工作流运行（`workflow_run`）或 Agent 消息（`agent_message`，本批次仅预留枚举，触发时以 failed 留档占位）。每次触发写 `task_runtime` 一行留档（`parent_session_id='schedule:{id}'` 关联）；服务重启时启动钩子重算全部启用行的 `next_run_at`（错过的时间窗不补跑）。
+cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数二选一；载荷绑定工作流运行（`workflow_run`）或 Agent 消息（`agent_message`，**V2.12.0 R5 起真实执行**）。每次触发写 `task_runtime` 一行留档（`parent_session_id='schedule:{id}'` 关联）；服务重启时启动钩子重算全部启用行的 `next_run_at`（错过的时间窗不补跑）。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/schedules` | 调度列表 |
-| POST | `/api/schedules` | 新增调度（body: `{"name":"...","cron":"0 0 3 * * *","intervalSeconds":null,"payloadType":"workflow_run","payloadRef":"<工作流 id>","enabled":true}`；cron/intervalSeconds 必须二选一；workflow_run 载荷校验工作流定义存在） |
+| POST | `/api/schedules` | 新增调度（body: `{"name":"...","cron":"0 0 3 * * *","intervalSeconds":null,"payloadType":"workflow_run","payloadRef":"<工作流 id>","enabled":true}`；cron/intervalSeconds 必须二选一；workflow_run 载荷校验工作流定义存在；agent_message 载荷校验 `{"agent":"<非 master Agent id>","message":"<消息文本>"}` JSON 结构，message 必填） |
 | PUT | `/api/schedules/{id}` | 更新/启停（body 同上，字段可省略表示不变；禁用时 `next_run_at` 置空，重启用自动重算） |
 | GET | `/api/schedules/{id}/runs` | 最近触发历史（task_runtime 留档，含 status/durationMs/errorMsg，`limit` 默认 20） |
 
 **触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。
+
+**agent_message 真实执行（V2.12.0 R5 T5.1/T5.2）**：触发时以调度创建者身份（`creator_id` 用户名 → `userId`）经 `AsyncTaskDispatcher` 异步受理派发：`task_runtime` 受理行 task_type=`agent_message`（受理来源 `schedule:{id}`，runId 与生命周期事件/子会话同键串联）；message 取自 payloadRef JSON。token 消耗归属调度创建者（子会话/llm_call_log 按 creator userId 落库）。无人值守策略：派发上下文 `unattended=true`——执行中审批类工具（含 DANGEROUS 兼底）自动跳过并留档（audit `agent.unattended_tool_skipped`），绝不挂死；**手动 chat 链路审批语义零改变**。无既有会话时由派发链路创建临时子会话（mode=agent，`parent_session_id='schedule:{id}'` 留档标注）；受理前失败（载荷非法/创建者不存在）仍以 failed 留档保证触发历史完整。
 
 ---
 

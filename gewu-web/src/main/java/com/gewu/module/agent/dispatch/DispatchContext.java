@@ -41,4 +41,16 @@ public class DispatchContext {
      * 仅透传父子关系（生命周期事件/日志留档），无新表。
      */
     private String parentTurnRunId;
+
+    /**
+     * V2.12.0 R5/T5.2：无人值守标记——调度触发（agent_message）链路置 true：
+     * 审批类工具自动拒绝/跳过并留档（无人可批，挂死即事故）；
+     * 手动 chat 链路恒为 false/null，审批语义零改变（红线）。
+     */
+    private Boolean unattended;
+
+    /** unattended 便捷判定（null 视为 false） */
+    public boolean isUnattended() {
+        return Boolean.TRUE.equals(unattended);
+    }
 }

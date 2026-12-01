@@ -89,6 +89,14 @@ public class ScheduleManageService {
         if (ScheduleExecutionService.TYPE_WORKFLOW_RUN.equals(payloadType)) {
             requireWorkflowExists(row.getPayloadRef());
         }
+        // V2.12.0 R5/T5.1：agent_message 载荷结构校验（agent/message JSON，message 必填）
+        if (ScheduleExecutionService.TYPE_AGENT_MESSAGE.equals(payloadType)) {
+            try {
+                ScheduleExecutionService.parseAgentMessagePayload(row.getPayloadRef());
+            } catch (IllegalArgumentException e) {
+                throw new BizException(400, "agent_message 载荷非法：" + e.getMessage());
+            }
+        }
         boolean enabled = req.getEnabled() != null ? req.getEnabled() : row.getEnabled() == 1;
         row.setEnabled(enabled ? 1 : 0);
         row.setNextRunAt(enabled
@@ -128,6 +136,14 @@ public class ScheduleManageService {
         }
         if (ScheduleExecutionService.TYPE_WORKFLOW_RUN.equals(payloadType)) {
             requireWorkflowExists(req.getPayloadRef().trim());
+        }
+        // V2.12.0 R5/T5.1：agent_message 载荷结构校验（agent/message JSON，message 必填）
+        if (ScheduleExecutionService.TYPE_AGENT_MESSAGE.equals(payloadType)) {
+            try {
+                ScheduleExecutionService.parseAgentMessagePayload(req.getPayloadRef().trim());
+            } catch (IllegalArgumentException e) {
+                throw new BizException(400, "agent_message 载荷非法：" + e.getMessage());
+            }
         }
     }
 

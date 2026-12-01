@@ -71,9 +71,21 @@ public class AsyncTaskDispatcher implements DisposableBean {
      * @return 受理句柄 runId（与 task_runtime 行、生命周期事件三者同值）
      */
     public String submit(String workerAgentId, String task, DispatchContext ctx) {
+        return submit(TaskRuntimeService.TYPE_SUBAGENT, workerAgentId, task, ctx);
+    }
+
+    /**
+     * V2.12.0 R5/T5.1：指定 task_type 的异步受理重载——调度 agent_message 触发链路复用
+     * 本执行器（task_runtime 留档同款、runId 串联），但留档 task_type 标记为 agent_message。
+     * 既有语义零改变：受理即留档 queued、立即返回 runId、任务入池后台执行。
+     *
+     * @param taskType 留档 task_type（如 TaskRuntimeService.TYPE_SUBAGENT / 调度侧 agent_message）
+     * @return 受理句柄 runId（与 task_runtime 行、生命周期事件三者同值）
+     */
+    public String submit(String taskType, String workerAgentId, String task, DispatchContext ctx) {
         String runId = UUID.randomUUID().toString();
         // 受理即留档（queued）；落库失败不阻断执行（旁路留档语义）
-        taskRuntimeService.recordQueued(runId, TaskRuntimeService.TYPE_SUBAGENT,
+        taskRuntimeService.recordQueued(runId, taskType,
                 workerAgentId, ctx == null ? null : ctx.getParentSessionId(), task);
         try {
             executor.execute(() -> execute(runId, workerAgentId, task, ctx));
@@ -83,8 +95,8 @@ public class AsyncTaskDispatcher implements DisposableBean {
             taskRuntimeService.markFailed(runId, "task submit rejected: " + e.getMessage(), null);
             throw e;
         }
-        log.info("[async-dispatch] 已受理异步任务：runId={}, worker={}, parentSession={}",
-                runId, workerAgentId, ctx == null ? null : ctx.getParentSessionId());
+        log.info("[async-dispatch] 已受理异步任务：runId={}, taskType={}, worker={}, parentSession={}",
+                runId, taskType, workerAgentId, ctx == null ? null : ctx.getParentSessionId());
         return runId;
     }
 

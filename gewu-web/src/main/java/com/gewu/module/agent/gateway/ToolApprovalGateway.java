@@ -33,7 +33,11 @@ public class ToolApprovalGateway {
         /** 需要用户审批 */
         APPROVAL_REQUIRED,
         /** 审批被拒绝 */
-        REJECTED
+        REJECTED,
+        /** V2.12.0 R5/T5.2：无人值守自动跳过（调度触发链路 unattended=true 时，
+         * 原判定为 APPROVAL_REQUIRED 的审批类工具直接跳过并留档，绝不挂死；
+         * 手动链路不产生本状态） */
+        UNATTENDED_SKIPPED
     }
 
     @Data
@@ -115,6 +119,40 @@ public class ToolApprovalGateway {
     public ApprovalResult check(String toolCallId, String toolName, String toolDescription,
                                 Map<String, Object> params, String agentId, String sessionId,
                                 Boolean agentRequireApproval, String approvalPolicy) {
+        return check(toolCallId, toolName, toolDescription, params, agentId, sessionId,
+                agentRequireApproval, approvalPolicy, false);
+    }
+
+    /**
+     * V2.12.0 R5/T5.2：无人值守审批策略——unattended=true（仅调度触发链路）时，
+     * 原判定为 APPROVAL_REQUIRED 的审批类工具直接转为 {@link ApprovalStatus#UNATTENDED_SKIPPED}
+     * 并撤销已入队的审批请求（无人可批，挂死即事故）；其余状态原样返回。
+     * unattended=false 时行为与既有 8 参重载完全一致（手动 chat 链路审批语义零改变）。
+     */
+    public ApprovalResult check(String toolCallId, String toolName, String toolDescription,
+                                Map<String, Object> params, String agentId, String sessionId,
+                                Boolean agentRequireApproval, String approvalPolicy, boolean unattended) {
+        ApprovalResult result = doCheck(toolCallId, toolName, toolDescription, params,
+                agentId, sessionId, agentRequireApproval, approvalPolicy);
+        if (unattended && result.getStatus() == ApprovalStatus.APPROVAL_REQUIRED) {
+            // 撤销已入队的待审批请求：无人值守链路不允许产生挂起项
+            pendingApprovals.remove(toolCallId);
+            log.warn("[ApprovalGateway] 无人值守自动跳过：tool={}, toolCallId={}, 原判定: {}",
+                    toolName, toolCallId, result.getMessage());
+            return ApprovalResult.builder()
+                    .status(ApprovalStatus.UNATTENDED_SKIPPED)
+                    .message("无人值守：调度触发链路无人可审批，工具自动跳过并留档（原判定: "
+                            + result.getMessage() + "）")
+                    .request(result.getRequest())
+                    .build();
+        }
+        return result;
+    }
+
+    /** 既有核心判定（策略细化 + 风险分级 + Agent 策略 + 工具级默认，V2.11.0 语义） */
+    private ApprovalResult doCheck(String toolCallId, String toolName, String toolDescription,
+                                   Map<String, Object> params, String agentId, String sessionId,
+                                   Boolean agentRequireApproval, String approvalPolicy) {
         // 1. 已审批放行
         if (approvedCache.remove(toolCallId) != null) {
             return ApprovalResult.builder()
