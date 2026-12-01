@@ -90,6 +90,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/settings/**").hasRole("ADMIN")
                 // V2.10.0 R2：历史 chunk 重索引为运维操作，仅管理员
                 .requestMatchers("/api/knowledge/reindex-tokens").hasRole("ADMIN")
+                // V2.12.0 R1 T1.2：检索质量评测 runner 为运维操作，仅管理员
+                .requestMatchers("/api/evals/**").hasRole("ADMIN")
                 .requestMatchers("/api/agent/definitions/**").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/approve").hasRole("ADMIN")
                 .requestMatchers("/api/agent/approval/reject").hasRole("ADMIN")

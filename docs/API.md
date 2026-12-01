@@ -19,6 +19,7 @@
 | 对话 | `/api/chat` | 消息收发/会话管理/压缩与模型设置（27 端点，3 个控制器） |
 | Agent | `/api/agent` | 对话（4 入口）/工具/审批/定义 CRUD |
 | 知识库 | `/api/knowledge` | 文档上传/解析/检索 |
+| 检索评测 | `/api/evals` | 检索质量评测 runner + 基线门禁（V2.12.0 R1，仅 ADMIN） |
 | 长期记忆 | `/api/memory` | 记忆条目 CRUD（V2.11.0 R4，API 先行） |
 | 监控 | `/api/monitor` | 统计/日志/模型排行/用量报表（T6） |
 | 模型配置 | `/api/settings` | Provider CRUD/激活/连通性测试（T3，仅 ADMIN） |
@@ -184,6 +185,40 @@
 | POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
 
 > 解析为异步：上传后轮询 `/documents` 至 `status=2` 再可用于 RAG 绑定。embedding 模型切换后存量文档需重建索引（v1.0 文档化方案，见 `docs/V1.0-PLAN.md`）。
+
+---
+
+## 检索评测（/api/evals，V2.12.0 R1）
+
+> 仅 ROLE_ADMIN（SecurityConfig 强制）。评测集/语料/基线随仓维护在 `database/evals/`，
+> 发布门禁步骤见 `docs/DEPLOY.md` §检索评测与发布门禁。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/run?updateBaseline=false` | 执行检索评测（进程内调 Service 层）：逐条调 `hybridSearch` 计算 recall@4 与 MRR；报告标注本次实际生效检索路径（`pathMode`：`vector`/`bm25-only`/`unavailable`），并与 `baseline.json` 同层基线比对；`message` 含门禁结论 |
+| POST | `/run?updateBaseline=true` | 显式把本次结果写入同层基线快照（防顺手刷基线，跳过门禁比对；两路均不可用时拒绝写基线） |
+
+返回体核心字段（`data`）：
+
+```json
+{
+  "pathMode": "vector",
+  "vectorPathDetail": "vector=available；bm25 路 可用；路径分层比对说明：……",
+  "timestamp": "2026-12-01T11:48:22+08:00",
+  "caseFile": "retrieval-cases.json",
+  "total": 72,
+  "recallAt4": 1.0,
+  "mrr": 1.0,
+  "categoryStats": { "code": [1.0, 1.0, 12], "model": [1.0, 1.0, 24], "proper-noun": [1.0, 1.0, 24], "semantic": [1.0, 1.0, 12] },
+  "baselineComparison": { "baselineRecallAt4": 1.0, "recallDrop": 0.0, "threshold": 0.05, "passed": true, "regressedCaseIds": null },
+  "results": [ { "id": "proper-noun-01", "query": "…", "topK": 4, "hitCount": 1, "recall": 1.0, "firstHitRank": 1, "topResultDocName": "格物平台架构说明.md" } ]
+}
+```
+
+- 断言锚定规则：期望命中以「文档名 + chunk 内容摘要 SHA-256 前 16 位」表达，**禁止 chunkId**（迁移重放不稳定）。
+- 门禁阈值：recall@4 相对同层基线绝对下降 > 5% → `passed=false`（调用方据此判退出码）。
+- 路径分层比对：向量路可用性翻转时只与 `bm25-only` 层基线比对，防误报；某层无基线时 `passed=true`（NO_BASELINE）。
+- 双入口另一侧：test-profile runner `GEWU_EVALS_ENABLED=true mvn -o test -Dtest=RetrievalEvalGateTest`（无 HTTP 依赖）。
 
 ---
 

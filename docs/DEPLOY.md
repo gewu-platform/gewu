@@ -522,6 +522,32 @@ Successfully applied 1 migration to schema "public", now at version v3
 # 二次启动：Schema "public" is up to date. No migration necessary.
 ```
 
+### 检索评测与发布门禁（V2.12.0 R1）
+
+> 检索质量评测集 + 回归门禁。语料/评测集/基线随仓维护在 `database/evals/`（详见 `database/evals/README.md`）。
+
+| 环境变量/配置 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_EVALS_ENABLED` | 不设（关） | 置 `true` 时 `mvn test` 会执行 `RetrievalEvalGateTest`（test-profile runner，进程内调 Service 层，不起容器） |
+| `GEWU_EVALS_UPDATE_BASELINE` | 不设（关） | 置 `true` 时把本次结果写入 `baseline.json` 同层基线（显式操作，防顺手刷基线） |
+| `gewu.evals.recall-drop-threshold` | `0.05` | 门禁阈值：recall@4 相对同层基线绝对下降 > 5% 判失败 |
+| `SPRING_DATASOURCE_URL` 等 | 见 `application-evals.yml` | runner 直连的目标库（默认本机 15432 的 gewu 库） |
+
+**发布门禁步骤（每次发布前）**：
+
+1. **新库一次性引导**（上传语料 → 等索引 → 跑评测）：
+   `pwsh database/evals/bootstrap_corpus.ps1 -BaseUrl http://127.0.0.1:8081 -Username <admin> -Password <***>`；
+   或用 test-profile runner（直插语料，免登录）：
+   `GEWU_EVALS_ENABLED=true GEWU_EVALS_UPDATE_BASELINE=true mvn -o test -Dtest=RetrievalEvalGateTest`
+2. **人工确认检索结果合理后**，用 `updateBaseline=true`（HTTP）或 `GEWU_EVALS_UPDATE_BASELINE=true`（runner）
+   显式记录该层基线；基线快照 `database/evals/baseline.json` 随仓提交。
+3. **此后每次发布前**跑门禁：`GEWU_EVALS_ENABLED=true mvn -o test -Dtest=RetrievalEvalGateTest`
+   （或 `POST /api/evals/run`，仅 ADMIN）；门禁未通过时 mvn 退出码非 0。
+
+**路径分层比对**：报告与门禁按本次实际生效检索路径分层（`vector` = 向量路可用 / `bm25-only` = 嵌入服务不可用降级），
+各自只与 `baseline.json` 中同层基线比对——嵌入服务可用性翻转不会误报为检索质量回退。
+某层首次运行无基线时门禁输出 NO_BASELINE（不判失败），人工确认后补录。基线更新必须显式参数触发。
+
 ### 健康检查语义（V2.2.0）
 
 | 环境变量 | 默认 | 说明 |

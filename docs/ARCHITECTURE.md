@@ -30,6 +30,7 @@ gewu/
 │           ├── mcp/            MCP 客户端与桥接（V1.1.0 C3）→ agent
 │           ├── plugin/         插件仓库（V2.0.0）→ mcp
 │           ├── prompt/         提示词模板（版本化）
+│           ├── evals/          检索质量评测 runner + 基线门禁（V2.12.0 R1）→ knowledge, setting
 │           └── workflow/       工作流引擎（V2.9.0 R2）→ agent（仅事件契约 DTO）, client, knowledge
 ├── database/gewu-init.sql   单文件真相源（幂等，可重跑 0 ERROR）
 ├── database/migrations/     Flyway 增量（已有库升级路径）
@@ -45,6 +46,7 @@ audit     → (独立)
 auth      → user
 chat      → monitor, user
 knowledge → setting
+evals     → knowledge(检索入口/评测 runner), setting(嵌入探针)
 memory    → knowledge(仅 RRF/分词工具类), setting(嵌入服务)
 mcp       → agent
 monitor   → user

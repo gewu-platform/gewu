@@ -1,0 +1,71 @@
+# 检索评测语料与评测集（V2.12.0 R1）
+
+> 检索质量评测的固定资产：语料（corpus）→ 评测集（cases）→ 基线（baseline.json）→ 评测 runner。
+> 归属：`docs/plan/V2.12.0-PLAN.md` R1（T1.0~T1.3）。详见 `docs/DEPLOY.md` §发布门禁步骤。
+
+## 目录结构
+
+```
+database/evals/
+├── corpus/                  # 固定评测文档集（T1.0）：4 类场景的中文单段文档
+│   ├── 格物平台架构说明.md        # 专有名词场景
+│   ├── 青梧协作公约.md            # 专有名词场景
+│   ├── 青云X300路由器技术手册.md   # 型号场景
+│   ├── 恒峰H9无人机参数手册.md     # 型号场景
+│   ├── 订单增量同步脚本说明.md     # 代码片段场景
+│   └── 员工差旅报销制度.md         # 自然语义场景
+├── cases/retrieval-cases.json  # 评测集（T1.1）：72 条，四类各 ≥10
+├── baseline.json               # 基线快照（T1.3）：按检索路径分层，随仓维护
+└── bootstrap_corpus.ps1        # 语料 bootstrap 脚本（HTTP 上传 → 等索引 → 触发评测）
+```
+
+## 断言锚定规则（重要）
+
+期望命中以 **「文档名 docName + chunk 内容摘要前 16 位 contentDigest（SHA-256, UTF-8）」** 表达。
+**禁止使用 chunkId**——新库迁移重放后 chunk 主键不稳定。
+
+因此语料有硬约束（违反会立刻被 `CorpusCasesConsistencyTest` 拦下）：
+
+1. **每篇语料必须是单段落、无空行、全文 ≤800 字符**（`DocumentParseService` 对 <50KB
+   文档按 800 字符切块）——保证「整篇文档 = 唯一 chunk」，digest 可离线稳定预计算；
+2. 修改语料内容后必须同步更新 `cases/*.json` 的 `contentDigest`（一致性测试会失败提示）；
+3. 新增 query 时注意 BM25 为 **AND 语义**（jieba 分词后逐词 `&` 连接），query 的每个
+   分词都必须出现在期望文档分词集内，一致性测试会校验。
+
+## 新库引导：上传 → 索引 → 跑评测（T1.0）
+
+前置：目标环境 `gewu-server` 已启动且可登录（需 ADMIN 账号）。
+
+```powershell
+# 1) 上传语料并等待索引完成（幂等：已在库的文件自动跳过）
+pwsh database/evals/bootstrap_corpus.ps1 `
+  -BaseUrl http://127.0.0.1:8081 `
+  -Username <admin用户名> -Password <admin密码>
+
+# 2) 首次：人工确认检索结果合理后，显式记录基线（updateBaseline=true）
+curl -X POST "http://127.0.0.1:8081/api/evals/run?updateBaseline=true" \
+  -H "Authorization: Bearer <token>"
+
+# 3) 之后每次发布前：门禁比对（gatePassed=false 即回退）
+curl -X POST "http://127.0.0.1:8081/api/evals/run" -H "Authorization: Bearer <token>"
+```
+
+也可以不经过 HTTP，用 test-profile runner（进程内调 Service 层，不起容器）：
+
+```bash
+# 门禁比对
+GEWU_EVALS_ENABLED=true mvn -o test -Dtest=RetrievalEvalGateTest
+# 首次记录基线（显式，防顺手刷基线）
+GEWU_EVALS_ENABLED=true GEWU_EVALS_UPDATE_BASELINE=true mvn -o test -Dtest=RetrievalEvalGateTest
+```
+
+数据库连接经 `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` 环境变量注入（默认指向
+本机 15432 的 gewu 库，见 `gewu-web/src/test/resources/application-evals.yml`）。
+
+## 基线维护纪律（T1.3）
+
+- `baseline.json` 按检索路径分层：`vector`（向量路可用）/ `bm25-only`（向量路降级）各一份；
+  门禁只与**同层**基线比对，向量服务可用性翻转不会误报；
+- 某层首次运行无基线 → 门禁输出 NO_BASELINE（不判失败），人工确认后显式补录；
+- 基线更新必须显式 `updateBaseline=true`（HTTP）或 `GEWU_EVALS_UPDATE_BASELINE=true`（runner），
+  阈值：recall@4 相对基线下降 >5%（40 条集 ≈ 2 条）即门禁失败。

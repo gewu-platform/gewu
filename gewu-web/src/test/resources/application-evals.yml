@@ -1,0 +1,28 @@
+# ===========================================
+# V2.12.0 R1 T1.2：评测 runner test-profile 配置（profile=evals）
+# 仅 RetrievalEvalGateTest（GEWU_EVALS_ENABLED=true 显式启用）使用：
+#   - 进程内起 Spring 上下文（不起容器/不占端口），直连评测目标库
+#   - Flyway 关闭：评测不应改动目标库 schema
+#   - Redis/限流关闭：评测不依赖缓存层，无 Redis 环境也可跑
+# 数据库连接用环境变量覆盖：SPRING_DATASOURCE_URL / USERNAME / PASSWORD
+# ===========================================
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:15432/gewu}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  flyway:
+    enabled: false
+  # Spring 6.1 test 上下文中 CGLIB 代理会把方法体执行在代理实例自身（字段为 null），
+  # 导致 @RequiredArgsConstructor 注入的 final 字段全部 NPE；评测只需读路径，
+  # 关闭事务自动代理（不导入 @EnableTransactionManagement），bean 直接用原始实例。
+  # 生产上下文不受影响（服务器正常代理）。
+  aop:
+    auto: false
+
+gewu:
+  redis:
+    enabled: false
+  ratelimit:
+    enabled: false
+  # 评测语料 bootstrap 不走 MinIO（测试内直插 chunk），storage 配置无需可达

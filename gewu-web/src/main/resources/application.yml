@@ -197,6 +197,11 @@ gewu:
   # 公共 Skill 库目录（环境变量 GEWU_SKILLS_DIR 可覆盖）
   skills:
     dir: ${GEWU_SKILLS_DIR:C:\Users\25333\.agents\skills}
+  # V2.12.0 R1 T1.2：检索评测 runner（主代码仅重写用路径/阈值；test-profile 配置见 application-evals.yml）
+  evals:
+    cases-dir: ${GEWU_EVALS_CASES_DIR:}
+    baseline-path: ${GEWU_EVALS_BASELINE_PATH:}
+    recall-drop-threshold: ${GEWU_EVALS_RECALL_DROP_THRESHOLD:0.05}
   redis:
     # U4：Redis 总开关（false 全走原 DB/内存路径；true 时 Redis 不可达自动降级）
     enabled: ${GEWU_REDIS_ENABLED:true}
