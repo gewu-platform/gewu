@@ -273,11 +273,15 @@ public class RetrievalEvalService {
             if (files.isEmpty()) {
                 throw new IllegalStateException("评测集目录无 JSON 文件: " + dir);
             }
-            // 当前约定单文件 retrieval-cases.json；出现多文件时取字典序第一个并告警
-            if (files.size() > 1) {
-                log.warn("[evals] 评测集目录存在多个 JSON，使用第一个: {}", files.get(0));
-            }
-            return files.get(0);
+            // V2.12.0 R4 后本目录新增 answer-golden.json（回答黄金集，AnswerEvalService 专用）；
+            // 检索评测固定锁定 retrieval-cases.json，保持 P0 行为零改变（检索评测产物零改动红线）
+            return files.stream()
+                    .filter(p -> p.getFileName().toString().equals("retrieval-cases.json"))
+                    .findFirst()
+                    .orElseGet(() -> {
+                        log.warn("[evals] 检索评测集 retrieval-cases.json 不存在，回退字典序第一个: {}", files.get(0));
+                        return files.get(0);
+                    });
         } catch (IOException e) {
             throw new IllegalStateException("读取评测集目录失败: " + dir, e);
         }

@@ -14,8 +14,10 @@ database/evals/
 │   ├── 恒峰H9无人机参数手册.md     # 型号场景
 │   ├── 订单增量同步脚本说明.md     # 代码片段场景
 │   └── 员工差旅报销制度.md         # 自然语义场景
-├── cases/retrieval-cases.json  # 评测集（T1.1）：72 条，四类各 ≥10
-├── baseline.json               # 基线快照（T1.3）：按检索路径分层，随仓维护
+├── cases/retrieval-cases.json  # 检索评测集（T1.1）：72 条，四类各 ≥10
+├── cases/answer-golden.json    # 回答质量黄金集（R4/T4.1）：24 条，四类场景，要点从语料可推导
+├── baseline.json               # 检索基线快照（T1.3）：按检索路径分层，随仓维护
+├── answer-golden-baseline.json # 回答基线快照（R4）：paths.answer 层，首次门禁为 NO_BASELINE（不判失败），人工确认后显式补录
 └── bootstrap_corpus.ps1        # 语料 bootstrap 脚本（HTTP 上传 → 等索引 → 触发评测）
 ```
 
@@ -31,6 +33,20 @@ database/evals/
 2. 修改语料内容后必须同步更新 `cases/*.json` 的 `contentDigest`（一致性测试会失败提示）；
 3. 新增 query 时注意 BM25 为 **AND 语义**（jieba 分词后逐词 `&` 连接），query 的每个
    分词都必须出现在期望文档分词集内，一致性测试会校验。
+
+## 回答质量黄金集（V2.12.0 R4）
+
+- 黄金集 `cases/answer-golden.json`：标注格式 query + `expectPoints[{point, keywords[]}]`；
+  期望要点全部从语料可推导（`AnswerGoldenConsistencyTest` 守卫：每要点至少一个 keyword
+  是 referenceDoc 语料原文子串）。
+- 评分规则：要点命中任一 keyword（转小写 + 去空白归一化子串）即计分；单条得分 =
+  命中要点数/要点总数；门禁指标 = 全集平均要点召回 meanPointRecall。
+- 入口：管理端点 `POST /api/evals/run-answer`（真实 LLM：检索注入 + AgentService.chatSimple）
+  或直接向 `AnswerEvalService` 注入 stub 生成器（单测无 LLM）。
+  `gewu.evals.answer-generator=stub` 可切检索回显 stub（无 LLM 环境）。
+- 基线：`answer-golden-baseline.json` 的 `paths.answer` 层；阈值规则同检索门禁
+  （绝对下降 > 5% 判失败）；首次运行 NO_BASELINE 不判失败，人工确认后 `updateBaseline=true`
+  显式补录。LLM-as-judge 仅预留 `AnswerJudge` 接口，本版不实现。
 
 ## 新库引导：上传 → 索引 → 跑评测（T1.0）
 

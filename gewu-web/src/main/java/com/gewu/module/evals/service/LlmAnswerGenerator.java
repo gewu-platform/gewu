@@ -1,0 +1,62 @@
+package com.gewu.module.evals.service;
+
+import com.gewu.module.agent.service.AgentService;
+import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
+import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * V2.12.0 R4 T4.2：真实 LLM 回答生成器（默认 Bean）。
+ *
+ * <p>链路：hybridSearch 检索 top-N 语境注入 → {@link AgentService#chatSimple}
+ * （真实回答链路，走 AgentService 同源模型解析与 llm_monitor 埋点）。</p>
+ *
+ * <p>仅管理端点 POST /api/evals/run-answer（ADMIN）触发真实 LLM 消耗；
+ * 单测/无 LLM 环境经 {@code gewu.evals.answer-generator=stub} 切换
+ * {@link StubAnswerGenerator}，或直接向 {@link AnswerEvalService} 注入 stub。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@ConditionalOnProperty(name = "gewu.evals.answer-generator", havingValue = "llm", matchIfMissing = true)
+public class LlmAnswerGenerator implements AnswerGenerator {
+
+    private final KnowledgeBaseService knowledgeBaseService;
+    private final AgentService agentService;
+
+    /** 语境检索条数（与检索评测 recall@4 窗口对齐） */
+    @Value("${gewu.evals.answer-rag-top-k:4}")
+    private int ragTopK;
+
+    @Override
+    public String generate(String query) {
+        String context;
+        try {
+            context = knowledgeBaseService.hybridSearch(query, null, Math.max(1, ragTopK)).stream()
+                    .map(r -> "《" + r.getDocumentName() + "》：" + r.getContent())
+                    .collect(Collectors.joining("\n\n"));
+        } catch (Exception e) {
+            // 检索失败降级为无语境直答（回答质量下降会在门禁中体现，不掩盖）
+            log.warn("[evals][answer] 语境检索失败（降级直答）：{}", e.getMessage());
+            context = "";
+        }
+        String systemPrompt = "你是格物平台的评测回答器。请仅依据以下知识库资料回答用户问题，"
+                + "用事实性陈述完整覆盖问题涉及的要点，不要编造资料未提及的内容。"
+                + (context.isBlank() ? "" : "\n\n【知识库资料】\n" + context);
+        // userId 传 null：评测消耗不归属任何真实用户（管理端点显式触发，非对话链路）
+        AgentService.AgentResult result = agentService.chatSimple(query, systemPrompt, null, null);
+        return result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
+    }
+
+    @Override
+    public String mode() {
+        return "llm";
+    }
+}

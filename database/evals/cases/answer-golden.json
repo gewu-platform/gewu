@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "name": "answer-golden-v1",
+  "description": "V2.12.0 R4 T4.1 回答质量黄金集（首批 24 条）：复用 P0 检索语料四类场景（proper-noun/model/code/semantic），期望要点全部可从语料推导（AnswerGoldenConsistencyTest 守卫）。",
+  "scoringRule": "规则要点匹配优先：每个期望要点（expectPoints）命中任一 keywords 变体（回答与关键词均做「转小写 + 去所有空白」归一化后子串匹配）即该要点计分；单条得分 = 命中要点数 / 要点总数（要点级 recall）；门禁指标 = 全集平均要点召回（meanPointRecall），与 answer-golden-baseline.json 的 answer 层基线比对，绝对下降 > 5% 判门禁失败（阈值规则同检索门禁）。LLM-as-judge 仅预留接口（AnswerJudge），本版不实现。",
+  "corpusDir": "database/evals/corpus",
+  "cases": [
+    { "id": "answer-proper-noun-01", "category": "proper-noun", "query": "格物平台的核心由几层组成？最上层叫什么？", "referenceDoc": "格物平台架构说明.md",
+      "expectPoints": [
+        { "point": "核心由四层组成", "keywords": ["四层"] },
+        { "point": "最上层是会话网关", "keywords": ["会话网关"] }
+      ] },
+    { "id": "answer-proper-noun-02", "category": "proper-noun", "query": "会话网关负责什么工作？", "referenceDoc": "格物平台架构说明.md",
+      "expectPoints": [
+        { "point": "负责协议接入", "keywords": ["协议接入"] },
+        { "point": "负责流式输出", "keywords": ["流式输出"] }
+      ] },
+    { "id": "answer-proper-noun-03", "category": "proper-noun", "query": "回环门禁在版本发布前做什么？", "referenceDoc": "格物平台架构说明.md",
+      "expectPoints": [
+        { "point": "对检索质量做基线比对", "keywords": ["基线比对"] },
+        { "point": "防止召回回退悄悄上线", "keywords": ["召回回退"] }
+      ] },
+    { "id": "answer-proper-noun-04", "category": "proper-noun", "query": "第三方能力如何接入格物平台？接入后会被纳入什么清单？", "referenceDoc": "格物平台架构说明.md",
+      "expectPoints": [
+        { "point": "通过工具注册器接入", "keywords": ["工具注册器"] },
+        { "point": "自动纳入风险分级清单", "keywords": ["风险分级"] }
+      ] },
+    { "id": "answer-proper-noun-05", "category": "proper-noun", "query": "星轨存储承载哪些数据？", "referenceDoc": "格物平台架构说明.md",
+      "expectPoints": [
+        { "point": "承载会话快照", "keywords": ["会话快照"] },
+        { "point": "承载审计留档", "keywords": ["审计留档"] }
+      ] },
+    { "id": "answer-proper-noun-06", "category": "proper-noun", "query": "青梧流程中谁做可行性初筛？评审单由什么生成？", "referenceDoc": "青梧协作公约.md",
+      "expectPoints": [
+        { "point": "值日架构师做可行性初筛", "keywords": ["值日架构师"] },
+        { "point": "灵犀协议生成结构化评审单", "keywords": ["灵犀协议"] }
+      ] },
+
+    { "id": "answer-model-01", "category": "model", "query": "青云X300两个型号分别面向多大规模？带机量各是多少？", "referenceDoc": "青云X300路由器技术手册.md",
+      "expectPoints": [
+        { "point": "标准版面向百人以下办公网", "keywords": ["百人以下"] },
+        { "point": "标准版带机量120台", "keywords": ["120台"] },
+        { "point": "Pro版带机量400台", "keywords": ["400台"] }
+      ] },
+    { "id": "answer-model-02", "category": "model", "query": "QY-X300-Pro 的功耗和电源设计有什么特点？", "referenceDoc": "青云X300路由器技术手册.md",
+      "expectPoints": [
+        { "point": "整机功耗36瓦", "keywords": ["36瓦"] },
+        { "point": "内置双电源冗余", "keywords": ["双电源冗余"] }
+      ] },
+    { "id": "answer-model-03", "category": "model", "query": "X300 当前稳定版固件是哪个版本？下一版有什么计划？", "referenceDoc": "青云X300路由器技术手册.md",
+      "expectPoints": [
+        { "point": "当前稳定版为v2.4.7", "keywords": ["v2.4.7"] },
+        { "point": "下一版v2.5.0计划引入IPv6前缀委派", "keywords": ["ipv6"] }
+      ] },
+    { "id": "answer-model-04", "category": "model", "query": "HF-H9 标准版的空机重量和最大续航是多少？", "referenceDoc": "恒峰H9无人机参数手册.md",
+      "expectPoints": [
+        { "point": "空机重量1450克", "keywords": ["1450克"] },
+        { "point": "最大续航46分钟", "keywords": ["46分钟"] }
+      ] },
+    { "id": "answer-model-05", "category": "model", "query": "HF-H9T 相比标准版增加了什么？起飞重量多少？", "referenceDoc": "恒峰H9无人机参数手册.md",
+      "expectPoints": [
+        { "point": "增加三轴增稳云台", "keywords": ["三轴增稳云台"] },
+        { "point": "增加红外热成像", "keywords": ["红外热成像"] },
+        { "point": "起飞重量1650克", "keywords": ["1650克"] }
+      ] },
+    { "id": "answer-model-06", "category": "model", "query": "H9 系列的定位方式和图传距离？", "referenceDoc": "恒峰H9无人机参数手册.md",
+      "expectPoints": [
+        { "point": "北斗与GPS双模定位", "keywords": ["北斗"] },
+        { "point": "图传距离12公里", "keywords": ["12公里"] }
+      ] },
+
+    { "id": "answer-code-01", "category": "code", "query": "sync_orders_incremental 脚本是干什么的？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "把业务库订单表准实时推送到数仓", "keywords": ["数仓"] },
+        { "point": "准实时推送", "keywords": ["准实时"] }
+      ] },
+    { "id": "answer-code-02", "category": "code", "query": "脚本每轮拉取多少条？靠什么去重？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "每轮按BATCH_SIZE=500分批拉取", "keywords": ["500"] },
+        { "point": "靠幂等键idempotency_key去重", "keywords": ["idempotency_key"] }
+      ] },
+    { "id": "answer-code-03", "category": "code", "query": "脚本的重试间隔是多少？连续失败会怎样？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "重试间隔RETRY_BACKOFF_MS=3000", "keywords": ["retry_backoff_ms", "3000"] },
+        { "point": "连续失败五次触发告警钩子alert_on_stuck", "keywords": ["alert_on_stuck", "五次"] }
+      ] },
+    { "id": "answer-code-04", "category": "code", "query": "脚本中断重启后会怎样？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "游标保存在cursor_checkpoint表", "keywords": ["cursor_checkpoint"] },
+        { "point": "从checkpoint续跑无需人工对账", "keywords": ["续跑", "无需人工对账"] }
+      ] },
+    { "id": "answer-code-05", "category": "code", "query": "如何让脚本只校验不写入？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "加dry-run只校验不写入", "keywords": ["dry-run"] }
+      ] },
+    { "id": "answer-code-06", "category": "code", "query": "脚本的命令行入口怎么写？", "referenceDoc": "订单增量同步脚本说明.md",
+      "expectPoints": [
+        { "point": "命令行入口为java -jar", "keywords": ["java-jar"] },
+        { "point": "带--since起始参数", "keywords": ["--since"] }
+      ] },
+
+    { "id": "answer-semantic-01", "category": "semantic", "query": "住宿费报销标准是什么？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "凭发票实报实销", "keywords": ["实报实销"] },
+        { "point": "一线城市每晚不超过六百元", "keywords": ["六百元"] },
+        { "point": "其他城市不超过四百五十元", "keywords": ["四百五十元"] }
+      ] },
+    { "id": "answer-semantic-02", "category": "semantic", "query": "住宿发票遗失了怎么处理？按多少比例报销？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "填写票据遗失声明", "keywords": ["票据遗失声明"] },
+        { "point": "直属主管签字确认", "keywords": ["直属主管"] },
+        { "point": "按标准的百分之八十报销", "keywords": ["百分之八十"] }
+      ] },
+    { "id": "answer-semantic-03", "category": "semantic", "query": "乘机需要提前办什么手续？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "需提前在差旅系统提交申请", "keywords": ["差旅系统"] }
+      ] },
+    { "id": "answer-semantic-04", "category": "semantic", "query": "餐补是怎么计算的？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "按出差自然日计算每天一百元", "keywords": ["一百元"] },
+        { "point": "当天往返减半", "keywords": ["减半"] }
+      ] },
+    { "id": "answer-semantic-05", "category": "semantic", "query": "报销单什么时候提交？逾期怎么办？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "费用发生后三十天内提交", "keywords": ["三十天"] },
+        { "point": "逾期需部门总监特批", "keywords": ["总监特批"] }
+      ] },
+    { "id": "answer-semantic-06", "category": "semantic", "query": "高铁二等座和经济舱需要事前审批吗？", "referenceDoc": "员工差旅报销制度.md",
+      "expectPoints": [
+        { "point": "无需事前审批", "keywords": ["无需事前审批", "二等座"] }
+      ] }
+  ]
+}

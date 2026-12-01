@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class EvalsController {
 
     private final RetrievalEvalService retrievalEvalService;
+    private final com.gewu.module.evals.service.AnswerEvalService answerEvalService;
 
     @PostMapping("/run")
     public R<EvalReport> run(@RequestParam(defaultValue = "false") boolean updateBaseline) {
@@ -39,6 +40,30 @@ public class EvalsController {
         } catch (Exception e) {
             log.error("[evals] 评测执行失败", e);
             return R.error("评测执行失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * V2.12.0 R4 T4.2：回答质量评测（仅 ROLE_ADMIN，SecurityConfig 对 /api/evals/** 强制）。
+     *
+     * <p>POST /api/evals/run-answer?updateBaseline=true|false —— 本端点才走真实 LLM
+     * （LlmAnswerGenerator：检索注入 + AgentService.chatSimple）；门禁指标
+     * meanPointRecall 与 answer-golden-baseline.json 的 answer 层基线比对，
+     * 阈值规则同检索门禁。</p>
+     */
+    @PostMapping("/run-answer")
+    public R<com.gewu.module.evals.dto.AnswerEvalReport> runAnswer(
+            @RequestParam(defaultValue = "false") boolean updateBaseline) {
+        try {
+            com.gewu.module.evals.dto.AnswerEvalReport report = answerEvalService.run(updateBaseline);
+            boolean passed = answerEvalService.gatePassed(report);
+            log.info("[evals] /api/evals/run-answer updateBaseline={} mode={} meanPointRecall={} gatePassed={}",
+                    updateBaseline, report.getGeneratorMode(), report.getMeanPointRecall(), passed);
+            return R.success(passed ? "回答质量评测完成，门禁通过（或无基线/写基线模式）"
+                    : "回答质量评测完成，门禁未通过", report);
+        } catch (Exception e) {
+            log.error("[evals] 回答质量评测执行失败", e);
+            return R.error("回答质量评测执行失败: " + e.getMessage());
         }
     }
 }
