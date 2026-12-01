@@ -35,6 +35,8 @@ public class LlmMonitorService {
     private final LlmCallLogMapper llmCallLogMapper;
     private final LangChain4jConfig langChain4jConfig;
     private final RedisCacheService redisCacheService;
+    // V2.12.0 R3/T3.2：日志写入侧 PII 脱敏（默认关闭零影响，开关与规则见 PiiRedactionService）
+    private final com.gewu.infrastructure.pii.PiiRedactionService piiRedactionService;
 
     /**
      * 记录一次 LLM 调用（同步）
@@ -53,13 +55,27 @@ public class LlmMonitorService {
     }
 
     /**
-     * 异步记录调用（不阻塞主流程；monitorExecutor 见 AsyncConfig）
+     * 异步记录调用（不阻塞主流程；monitorExecutor 见 AsyncConfig）。
+     * V2.12.0 R2/T2.1：新增带 runId 的重载（runId 为轮次统一 trace 标识，可为 null），
+     * 原签名保留转发 null，既有调用方零改变。
      */
     @Async("monitorExecutor")
     public void asyncRecordCall(String sessionId, String modelName, String templateName,
                                 int promptTokens, int completionTokens, long latency,
                                 String status, String errorMessage,
                                 String requestSummary, String responseSummary, Long userId) {
+        asyncRecordCall(sessionId, modelName, templateName, promptTokens, completionTokens,
+                latency, status, errorMessage, requestSummary, responseSummary, userId, null);
+    }
+
+    /**
+     * V2.12.0 R2/T2.1：带 runId 的异步记录——主对话轮传 turnRunId，子代理传自身派发 runId（子 span）。
+     */
+    @Async("monitorExecutor")
+    public void asyncRecordCall(String sessionId, String modelName, String templateName,
+                                int promptTokens, int completionTokens, long latency,
+                                String status, String errorMessage,
+                                String requestSummary, String responseSummary, Long userId, String runId) {
         try {
             LlmCallLog entry = new LlmCallLog();
             entry.setSessionId(sessionId);
@@ -72,10 +88,16 @@ public class LlmMonitorService {
             entry.setStatus(status);
             entry.setErrorMessage(errorMessage);
 
+            // V2.12.0 R3/T3.2：日志写入侧 PII 脱敏（默认关闭时恒等返回）
+            requestSummary = piiRedactionService.redact(requestSummary);
+            responseSummary = piiRedactionService.redact(responseSummary);
+            errorMessage = piiRedactionService.redact(errorMessage);
+
             // 截断摘要
             entry.setRequestSummary(truncate(requestSummary, 200));
             entry.setResponseSummary(truncate(responseSummary, 500));
             entry.setUserId(userId);
+            entry.setRunId(runId);
 
             // 估算费用
             entry.setCost(estimateCost(modelName, entry.getTotalTokens()));

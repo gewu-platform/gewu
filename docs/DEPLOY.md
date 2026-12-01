@@ -548,6 +548,18 @@ Successfully applied 1 migration to schema "public", now at version v3
 各自只与 `baseline.json` 中同层基线比对——嵌入服务可用性翻转不会误报为检索质量回退。
 某层首次运行无基线时门禁输出 NO_BASELINE（不判失败），人工确认后补录。基线更新必须显式参数触发。
 
+### PII 出站脱敏（V2.12.0 R3）
+
+> 可配置正则规则集脱敏，作用于回答出站与 `llm_call_log` 日志摘要写入；**默认关闭**（自部署信任边界内无害）。
+
+| 环境变量/配置 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_PII_REDACT_ENABLED` | `false` | 总开关；关闭时恒等返回零影响 |
+| `GEWU_PII_REDACT_RULES` | `phone,idcard,email` | 逗号分隔：内置规则名（`phone`/`idcard`/`email`）或 `name=regex` 自定义规则；置空 = 全部内置规则 |
+
+设计取舍：delta 流逐 token 传输，PII 可能跨 chunk 无法稳定命中，脱敏只作用于 done 事件终稿与会话留档（同源一致）；
+自定义正则非法时启动日志告警并跳过该规则（不阻断启动）。
+
 ### 健康检查语义（V2.2.0）
 
 | 环境变量 | 默认 | 说明 |

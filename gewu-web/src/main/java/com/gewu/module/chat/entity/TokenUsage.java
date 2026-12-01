@@ -69,6 +69,11 @@ public class TokenUsage implements Serializable {
     private Integer cachedTokens;
 
     /**
+     * 轮次 runId（V2.12.0 R2）：统一 trace 标识，可为 NULL（旧数据/无来源链路）
+     */
+    private String runId;
+
+    /**
      * 创建时间
      */
     @TableField(fill = FieldFill.INSERT)

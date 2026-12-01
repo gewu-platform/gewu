@@ -90,6 +90,11 @@ public class LlmCallLog implements Serializable {
     private Long userId;
 
     /**
+     * 轮次 runId（V2.12.0 R2）：主对话轮为 turnRunId，子代理为自身派发 runId（子 span），可为 NULL
+     */
+    private String runId;
+
+    /**
      * 创建时间（表默认 CURRENT_TIMESTAMP；本项目无 MetaObjectHandler，插入时不设置由库填默认值）
      */
     private LocalDateTime createTime;

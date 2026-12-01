@@ -28,6 +28,15 @@ public class TokenUsageService {
     @Transactional
     public void recordUsage(String sessionId, Long messageId, String model,
                             int inputTokens, int outputTokens, Integer cachedTokens) {
+        recordUsage(sessionId, messageId, model, inputTokens, outputTokens, cachedTokens, null);
+    }
+
+    /**
+     * V2.12.0 R2/T2.1：带 runId 的重载——runId 为轮次统一 trace 标识，可为 null（无来源链路零改变）
+     */
+    @Transactional
+    public void recordUsage(String sessionId, Long messageId, String model,
+                            int inputTokens, int outputTokens, Integer cachedTokens, String runId) {
         TokenUsage usage = new TokenUsage();
         usage.setSessionId(sessionId);
         usage.setMessageId(messageId);
@@ -36,11 +45,12 @@ public class TokenUsageService {
         usage.setOutputTokens(outputTokens);
         usage.setTotalTokens(inputTokens + outputTokens);
         usage.setCachedTokens(cachedTokens != null ? cachedTokens : 0);
+        usage.setRunId(runId);
         usage.setCost(calculateCost(model, inputTokens, outputTokens));
 
         tokenUsageMapper.insert(usage);
-        log.debug("记录 Token 使用：sessionId={}, model={}, total={}",
-                sessionId, model, usage.getTotalTokens());
+        log.debug("记录 Token 使用：sessionId={}, model={}, runId={}, total={}",
+                sessionId, model, runId, usage.getTotalTokens());
     }
 
     /**

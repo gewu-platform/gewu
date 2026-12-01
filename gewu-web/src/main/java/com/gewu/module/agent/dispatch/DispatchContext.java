@@ -35,4 +35,10 @@ public class DispatchContext {
 
     /** 主 Agent 允许派发的子 Agent 清单（null/空 = 未配置，拒绝派发） */
     private List<String> allowedWorkers;
+
+    /**
+     * V2.12.0 R2/T2.0：父轮次 runId（turnRunId）——子代理派发 runId 作为子 span 挂到本字段，
+     * 仅透传父子关系（生命周期事件/日志留档），无新表。
+     */
+    private String parentTurnRunId;
 }

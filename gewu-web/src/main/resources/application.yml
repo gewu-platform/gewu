@@ -202,6 +202,11 @@ gewu:
     cases-dir: ${GEWU_EVALS_CASES_DIR:}
     baseline-path: ${GEWU_EVALS_BASELINE_PATH:}
     recall-drop-threshold: ${GEWU_EVALS_RECALL_DROP_THRESHOLD:0.05}
+  # V2.12.0 R3/T3.2：PII 出站脱敏（默认关闭；作用于回答出站与日志写入）
+  # rules：逗号分隔，条目为内置规则名（phone/idcard/email）或 name=regex 自定义规则；置空 = 全部内置规则
+  pii-redact:
+    enabled: ${GEWU_PII_REDACT_ENABLED:false}
+    rules: ${GEWU_PII_REDACT_RULES:phone,idcard,email}
   redis:
     # U4：Redis 总开关（false 全走原 DB/内存路径；true 时 Redis 不可达自动降级）
     enabled: ${GEWU_REDIS_ENABLED:true}

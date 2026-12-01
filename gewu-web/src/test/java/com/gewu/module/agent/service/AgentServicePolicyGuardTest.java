@@ -56,7 +56,8 @@ class AgentServicePolicyGuardTest {
                 mock(KnowledgeBaseService.class), mock(ContextCompactService.class), mock(MemoryService.class),
                 mock(SubAgentLifecyclePublisher.class), mock(AgentKnowledgeScopeResolver.class),
                 new SandboxPathGuard(), auditService, mock(AgentExecutionService.class),
-                mock(SkillLibraryService.class));
+                mock(SkillLibraryService.class),
+                mock(com.gewu.infrastructure.pii.PiiRedactionService.class));
         executeWithDispatch = AgentService.class.getDeclaredMethod(
                 "executeWithDispatch", ToolExecutionRequest.class, String.class, String.class, Long.class);
         executeWithDispatch.setAccessible(true);

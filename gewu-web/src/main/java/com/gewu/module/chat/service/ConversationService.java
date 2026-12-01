@@ -528,11 +528,11 @@ public class ConversationService {
         sessionService.incrementMessageCount(sessionId);
         sessionService.updateTokenStats(sessionId, inputTokens, outputTokens);
 
-        // 记录 Token 使用
+        // 记录 Token 使用（V2.12.0 R2/T2.1：chat 链路无轮次 runId 来源，传 null 保持兼容，行为零改变）
         if (aiMessage.getId() != null) {
             tokenUsageService.recordUsage(
                     sessionId, aiMessage.getId(), modelId,
-                    inputTokens, outputTokens, 0
+                    inputTokens, outputTokens, 0, null
             );
         }
 
@@ -541,7 +541,7 @@ public class ConversationService {
                 sessionId, modelId, null,
                 inputTokens, outputTokens, latency,
                 "success", null,
-                userMessage, replyText, userId
+                userMessage, replyText, userId, null
         );
 
         log.info("对话完成：sessionId={}, latency={}ms, in={}, out={}",

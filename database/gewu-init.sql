@@ -146,14 +146,17 @@ CREATE TABLE IF NOT EXISTS token_usage (
     total_tokens  INT             DEFAULT NULL,
     cost          DECIMAL(10, 6)  DEFAULT NULL,
     cached_tokens INT             DEFAULT NULL,
+    run_id        VARCHAR(64)     DEFAULT NULL,
     create_time   TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
 COMMENT ON TABLE token_usage IS 'Token 使用统计表 - 记录每次 API 调用的 token 消耗和成本';
+COMMENT ON COLUMN token_usage.run_id IS '轮次 runId（V2.12.0 R2）：统一 trace 标识，可为 NULL（旧数据/无来源链路）';
 
 CREATE INDEX IF NOT EXISTS idx_token_usage_session_id ON token_usage(session_id);
 CREATE INDEX IF NOT EXISTS idx_token_usage_create_time ON token_usage(create_time);
 CREATE INDEX IF NOT EXISTS idx_token_usage_model ON token_usage(model);
 CREATE INDEX IF NOT EXISTS idx_token_usage_message_id ON token_usage(message_id);
+CREATE INDEX IF NOT EXISTS idx_token_usage_run_id ON token_usage(run_id);
 
 -- ==========================================
 -- 7. 知识库文档表 (knowledge_document)（P4）
@@ -270,16 +273,19 @@ CREATE TABLE IF NOT EXISTS llm_call_log (
     request_summary   VARCHAR(200)    DEFAULT NULL,
     response_summary  VARCHAR(500)    DEFAULT NULL,
     user_id           BIGINT          DEFAULT NULL,
+    run_id            VARCHAR(64)     DEFAULT NULL,
     create_time       TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
 COMMENT ON TABLE llm_call_log IS 'LLM 调用日志表 - 记录每次大模型调用的性能指标和费用（P6）';
 COMMENT ON COLUMN llm_call_log.status IS '状态：success/error/timeout';
+COMMENT ON COLUMN llm_call_log.run_id IS '轮次 runId（V2.12.0 R2）：主对话轮为 turnRunId，子代理为自身派发 runId（子 span），可为 NULL';
 
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_session_id ON llm_call_log(session_id);
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_model_name ON llm_call_log(model_name);
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_status ON llm_call_log(status);
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_create_time ON llm_call_log(create_time);
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_user_id ON llm_call_log(user_id);
+CREATE INDEX IF NOT EXISTS idx_llm_call_log_run_id ON llm_call_log(run_id);
 
 -- =============================================================
 -- 11. Agent 定义表 (agent_definition)（P7）

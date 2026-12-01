@@ -393,6 +393,19 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 
 ---
 
+## 整体回放（/api/trace，仅 ROLE_ADMIN，V2.12.0 R2）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/{runId}` | 按轮次 runId 聚合单次执行链路，返回 `TraceView` JSON |
+
+- **runId 语义（T2.0）**：每条 assistant 回答生成唯一轮次 runId（UUID），贯穿该轮检索/工具调用/生成；子代理派发沿用自身派发 runId 作子 span，父子关系经 `DispatchContext.parentTurnRunId` 透传（无新表），并经会话父子链（`chat_session.parent_session_id`）可查。
+- **返回结构（T2.2）**：`{runId, generatedAt, llmCalls[], tokenUsages[], summary{llmCallCount, tokenUsageCount, totalPromptTokens, totalCompletionTokens, totalTokens, totalCost, errorCount}, lifecycleNote}`。
+- **lifecycleNote**：生命周期事件语义说明——本项目无事件持久化表，子代理生命周期事件（subagent_started/running/completed/failed）经 SSE 实时推送不留档，回放仅含 token_usage + llm_call_log 两类数据（复核修正）。
+- **数据来源（T2.1）**：V10 迁移为 `token_usage`/`llm_call_log` 新增 `run_id` 列 + 索引（只加列不改既有列语义）；`TraceExporter`（T2.3）为 OTel GenAI 导出预留接口，当前空实现，不引 SDK。
+
+---
+
 ## 可观测（/actuator，V2.2.0）
 
 | 方法 | 路径 | 认证 | 说明 |
