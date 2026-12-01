@@ -24,6 +24,9 @@ public class WorkflowRuntimeEntity implements Serializable {
     /** 工作流定义 ID（database/workflows/{id}.json） */
     private String workflowId;
 
+    /** 统一 trace runId（工作流 SSE / 调度触发生成；3 参 run 兼容为 null） */
+    private String runId;
+
     /** running / success / failed */
     private String status;
 

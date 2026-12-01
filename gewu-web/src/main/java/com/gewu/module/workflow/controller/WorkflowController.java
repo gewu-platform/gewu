@@ -28,6 +28,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 工作流 REST API（V2.9.0 R2，/api/workflow）。
@@ -70,6 +71,7 @@ public class WorkflowController {
         }
         WorkflowEngine engine = engine();
         Map<String, Object> input = request.getInput();
+        String runId = UUID.randomUUID().toString();
 
         SseEmitter emitter = new SseEmitter(300_000L);
         // 后台线程执行（对齐 AgentChatController）：请求线程先 return emitter，
@@ -78,11 +80,13 @@ public class WorkflowController {
             try {
                 engine.run(graph, input, event -> {
                     try {
+                        // 统一 trace runId 随每个 SSE 事件下发（DTO 已有 runId 字段，最小改动）
+                        event.setRunId(runId);
                         emitter.send(SseEmitter.event().data(event));
                     } catch (Exception e) {
                         log.warn("SSE 发送失败（客户端断开）：{}", e.getMessage());
                     }
-                });
+                }, runId);
                 emitter.complete();
             } catch (Exception e) {
                 emitter.completeWithError(e);

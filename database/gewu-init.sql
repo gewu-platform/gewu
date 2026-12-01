@@ -530,6 +530,7 @@ COMMENT ON TABLE sys_user_setting IS '用户级设置表 - 对话压缩等个人
 CREATE TABLE IF NOT EXISTS workflow_runtime (
     id            BIGSERIAL       PRIMARY KEY,
     workflow_id   VARCHAR(128)    NOT NULL,
+    run_id        VARCHAR(64)     DEFAULT NULL,
     status        VARCHAR(20)     NOT NULL DEFAULT 'running',
     input_json    TEXT            DEFAULT NULL,
     output_json   TEXT            DEFAULT NULL,
@@ -541,6 +542,7 @@ CREATE TABLE IF NOT EXISTS workflow_runtime (
 );
 COMMENT ON TABLE workflow_runtime IS '工作流运行时留档表（V2.9.0 R2）：每次执行一行';
 COMMENT ON COLUMN workflow_runtime.workflow_id IS '工作流定义 ID（database/workflows/{id}.json）';
+COMMENT ON COLUMN workflow_runtime.run_id IS '轮次 runId（V2.12.0 R2）：工作流 SSE / 调度触发的统一 trace 标识，与 task_runtime.run_id 同值；可为 NULL';
 COMMENT ON COLUMN workflow_runtime.status IS '执行状态 - running/success/failed';
 COMMENT ON COLUMN workflow_runtime.input_json IS '运行输入 JSON';
 COMMENT ON COLUMN workflow_runtime.output_json IS '最终输出 JSON（end 前最后一个产出节点结果）';
@@ -569,6 +571,7 @@ COMMENT ON COLUMN workflow_runtime_node.input_json IS '节点输入快照 JSON';
 COMMENT ON COLUMN workflow_runtime_node.output_json IS '节点输出快照 JSON（截断 2000）';
 
 CREATE INDEX IF NOT EXISTS idx_wfr_workflow ON workflow_runtime(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_runtime_run_id ON workflow_runtime(run_id);
 CREATE INDEX IF NOT EXISTS idx_wfrn_runtime ON workflow_runtime_node(runtime_id);
 
 -- ==========================================

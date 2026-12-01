@@ -113,8 +113,8 @@ public class ScheduleExecutionService {
             taskRuntimeService.recordQueued(runId, TaskRuntimeService.TYPE_WORKFLOW, null, origin,
                     "workflow:" + schedule.getPayloadRef());
             taskRuntimeService.markRunning(runId);
-            // 调度触发无 SSE 监听方，listener 传 null（引擎对 null 安全）
-            var runtime = workflowEngine.run(graph, Map.of(), null);
+            // 调度触发无 SSE 监听方，listener 传 null；runId 与 task_runtime 留档同值（两表同 runId）
+            var runtime = workflowEngine.run(graph, Map.of(), null, runId);
             long durationMs = System.currentTimeMillis() - startedAtMs;
             if ("success".equals(runtime.getStatus())) {
                 taskRuntimeService.markCompleted(runId, runtime.getOutputJson(), durationMs);

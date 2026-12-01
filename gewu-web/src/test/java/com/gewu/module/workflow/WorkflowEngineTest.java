@@ -233,6 +233,31 @@ class WorkflowEngineTest {
     }
 
     @Test
+    void 四参run_留档runId且三参调用兼容为null() {
+        WorkflowGraph g = graph(
+                """
+                [{"id":"s","type":"start"},
+                 {"id":"a","type":"llm"},
+                 {"id":"e","type":"end"}]
+                """,
+                """
+                [{"source":"s","target":"a"},{"source":"a","target":"e"}]
+                """);
+        String runId = "trace-run-1";
+
+        WorkflowRuntimeEntity withRunId = engine.run(g, Map.of(), null, runId);
+        WorkflowRuntimeEntity legacy = engine.run(g, Map.of(), null);
+
+        assertThat(withRunId.getRunId()).isEqualTo(runId);
+        assertThat(legacy.getRunId()).isNull();
+        // 留档写入时即携带 runId（非仅返回对象回填）
+        ArgumentCaptor<WorkflowRuntimeEntity> cap = ArgumentCaptor.forClass(WorkflowRuntimeEntity.class);
+        verify(runtimeMapper, times(2)).insert(cap.capture());
+        assertThat(cap.getAllValues().get(0).getRunId()).isEqualTo(runId);
+        assertThat(cap.getAllValues().get(1).getRunId()).isNull();
+    }
+
+    @Test
     void 双表留档_失败路径也逐节点留档() {
         WorkflowGraph g = graph(
                 """

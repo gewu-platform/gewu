@@ -218,14 +218,14 @@ ScheduleController（/api/schedules，SecurityConfig 强制 ROLE_ADMIN）
 WorkflowController（/api/workflow）
       │  POST /{id}/run（SSE 直写，对齐 AgentChatController 管道）
       ▼
-WorkflowEngine.run(graph, input, listener)
+WorkflowEngine.run(graph, input, listener, runId)   // 3 参重载兼容传 null
   ├─ WorkflowDefinitionRegistry   定义注册中心（database/workflows/{id}.json，
   │                               gewu.workflow.definitions-dir 可覆盖）
   ├─ 遍历循环                     start → 逐节点执行 → 条件边选路 → end
   │                               （首条无条件/为真的出边；无可用出边 = 失败）
   ├─ WorkflowNodeHandler SPI      start/llm/knowledgeRetrieval/end（首批）
   │                               新类型 = 新实现类，零改引擎
-  └─ 双表留档                     workflow_runtime + workflow_runtime_node
+  └─ 双表留档                     workflow_runtime(+run_id) + workflow_runtime_node
                                   （逐节点输入/输出/状态/耗时；旁路失败不阻断）
 ```
 
@@ -235,6 +235,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 **SSE 事件契约**：复用 agent 模块 `AgentStreamResponse`——节点开始 = `action`（toolName=节点id）、
 节点输出 = `tool_result`、检索命中 = `rag`、终态 = `done`、异常 = `error`，前端按未知事件类型忽略。
+每次运行生成 UUID `runId`，写入 `workflow_runtime.run_id`（V11）并附到每个 SSE 事件的 `runId` 字段。
 
 ## LLM 客户端层（gewu-client）
 
@@ -412,9 +413,12 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 **R2 runId 贯穿**：`AgentService.chatStream` 每条 assistant 回答生成唯一轮次 `turnRunId`（UUID），
 贯穿该轮检索/工具调用/生成，落库到 `token_usage.run_id` 与 `llm_call_log.run_id`
 （V10 迁移只加列 + 索引，不改既有列语义；`gewu-init.sql` 双轨同步）。
+V11 回归修复把同一 `runId` 挂到 `workflow_runtime.run_id`：`WorkflowEngine` 新增 4 参 `run`，
+`WorkflowController` 生成 UUID 并随每个 SSE 事件下发，`ScheduleExecutionService` 以 `task_runtime` 留档同值写入，两表同 runId；旧 3 参调用兼容传 null。
 子代理派发沿用自身派发 runId 作子 span，父子关系经 `DispatchContext.parentTurnRunId` 透传留档（无新表）；
 `ConversationService` 无 runId 来源传 null，行为零改变。
-整体回放：`TraceService.replay(runId)` 聚合两表 + 汇总 + 生命周期事件语义说明（无事件表，SSE 实时推送不留档），
+整体回放：`TraceService.replay(runId)` 聚合三表（token_usage / llm_call_log / workflow_runtime）+ 汇总
+（含 `workflowRunCount` / `workflowTotalDurationMs`）+ 生命周期事件语义说明（无事件表，SSE 实时推送不留档），
 `GET /api/trace/{runId}`（ADMIN）。`TraceExporter` 接口 + 空实现 Bean 为 OTel GenAI 导出预留，不引 SDK。
 
 **R3 治理小件**：

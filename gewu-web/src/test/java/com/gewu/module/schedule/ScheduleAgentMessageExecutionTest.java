@@ -9,6 +9,8 @@ import com.gewu.module.schedule.entity.ScheduleEntity;
 import com.gewu.module.schedule.service.ScheduleExecutionService;
 import com.gewu.module.user.entity.User;
 import com.gewu.module.user.service.UserService;
+import com.gewu.module.workflow.engine.WorkflowGraph;
+import com.gewu.module.workflow.entity.WorkflowRuntimeEntity;
 import com.gewu.module.workflow.mapper.WorkflowRuntimeMapper;
 import com.gewu.module.workflow.mapper.WorkflowRuntimeNodeMapper;
 import com.gewu.module.workflow.node.EndNodeHandler;
@@ -199,5 +201,40 @@ class ScheduleAgentMessageExecutionTest {
         verify(taskRuntimeService).markFailed(eq(runId), msg.capture(), any());
         assertThat(msg.getValue()).contains("工作流定义不存在");
         verify(dispatcher, never()).submit(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void workflow_run调度触发_taskRuntime与workflowRuntime同runId() {
+        WorkflowGraph graph = WorkflowGraph.fromJson("""
+                {"id":"wf-sched","name":"调度工作流","nodes":[
+                  {"id":"s","type":"start"},
+                  {"id":"a","type":"llm"},
+                  {"id":"e","type":"end"}],
+                 "edges":[{"source":"s","target":"a"},{"source":"a","target":"e"}]}
+                """);
+        com.gewu.module.workflow.service.WorkflowDefinitionRegistry registry =
+                mock(com.gewu.module.workflow.service.WorkflowDefinitionRegistry.class);
+        when(registry.get("wf-sched")).thenReturn(graph);
+        WorkflowRuntimeMapper runtimeMapper = mock(WorkflowRuntimeMapper.class);
+        when(runtimeMapper.insert(any(WorkflowRuntimeEntity.class))).thenAnswer(inv -> {
+            inv.getArgument(0, WorkflowRuntimeEntity.class).setId(101L);
+            return 1;
+        });
+        ScheduleExecutionService wfService = new ScheduleExecutionService(
+                taskRuntimeService, registry, start, llm, retrieval, end,
+                runtimeMapper, mock(WorkflowRuntimeNodeMapper.class), dispatcher, userService);
+
+        ScheduleEntity row = schedule(9L, "alice", "wf-sched");
+        row.setPayloadType(ScheduleExecutionService.TYPE_WORKFLOW_RUN);
+
+        String runId = wfService.execute(row);
+
+        assertThat(runId).isNotBlank();
+        verify(taskRuntimeService).recordQueued(eq(runId), eq(TaskRuntimeService.TYPE_WORKFLOW),
+                eq(null), eq("schedule:9"), eq("workflow:wf-sched"));
+        ArgumentCaptor<WorkflowRuntimeEntity> rtCap = ArgumentCaptor.forClass(WorkflowRuntimeEntity.class);
+        verify(runtimeMapper).insert(rtCap.capture());
+        assertThat(rtCap.getValue().getRunId()).isEqualTo(runId);
+        verify(taskRuntimeService).markCompleted(eq(runId), any(), any());
     }
 }

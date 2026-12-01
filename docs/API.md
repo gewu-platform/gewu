@@ -377,7 +377,7 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 | GET | `/api/workflow/runs` | 运行历史（可选 `workflowId` 过滤，`limit` 默认 50） |
 | GET | `/api/workflow/runs/{runtimeId}` | 运行详情（含逐节点轨迹，对应 `workflow_runtime_node` 双表留档） |
 
-**SSE 事件契约**：复用 Agent 对话流的 `AgentStreamResponse` 结构（`eventType`/`content`/`iteration`/`toolName` 等）——节点开始 = `action`（`toolName`=节点 id，`toolInput`=节点配置）、节点输出 = `tool_result`、知识检索命中 = `rag`、终态 = `done`（content=最终输出）、异常 = `error`。前端按未知事件类型忽略，与 Agent SSE 同一解析器兼容。
+**SSE 事件契约**：复用 Agent 对话流的 `AgentStreamResponse` 结构（`eventType`/`content`/`iteration`/`toolName` 等）——节点开始 = `action`（`toolName`=节点 id，`toolInput`=节点配置）、节点输出 = `tool_result`、知识检索命中 = `rag`、终态 = `done`（content=最终输出）、异常 = `error`。前端按未知事件类型忽略，与 Agent SSE 同一解析器兼容。每次运行生成 UUID `runId`，写入 `workflow_runtime.run_id`（V11 迁移）并附到每个 SSE 事件的 `runId` 字段，可直接用于 `/api/trace/{runId}` 聚合。
 
 ---
 
@@ -392,7 +392,7 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | PUT | `/api/schedules/{id}` | 更新/启停（body 同上，字段可省略表示不变；禁用时 `next_run_at` 置空，重启用自动重算） |
 | GET | `/api/schedules/{id}/runs` | 最近触发历史（task_runtime 留档，含 status/durationMs/errorMsg，`limit` 默认 20） |
 
-**触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。
+**触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。`workflow_run` 触发的 `runId` 同时写入 `task_runtime.run_id` 与 `workflow_runtime.run_id`（V11），两表同键。
 
 **agent_message 真实执行（V2.12.0 R5 T5.1/T5.2）**：触发时以调度创建者身份（`creator_id` 用户名 → `userId`）经 `AsyncTaskDispatcher` 异步受理派发：`task_runtime` 受理行 task_type=`agent_message`（受理来源 `schedule:{id}`，runId 与生命周期事件/子会话同键串联）；message 取自 payloadRef JSON。token 消耗归属调度创建者（子会话/llm_call_log 按 creator userId 落库）。无人值守策略：派发上下文 `unattended=true`——执行中审批类工具（含 DANGEROUS 兼底）自动跳过并留档（audit `agent.unattended_tool_skipped`），绝不挂死；**手动 chat 链路审批语义零改变**。无既有会话时由派发链路创建临时子会话（mode=agent，`parent_session_id='schedule:{id}'` 留档标注）；受理前失败（载荷非法/创建者不存在）仍以 failed 留档保证触发历史完整。
 
@@ -405,9 +405,9 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | GET | `/{runId}` | 按轮次 runId 聚合单次执行链路，返回 `TraceView` JSON |
 
 - **runId 语义（T2.0）**：每条 assistant 回答生成唯一轮次 runId（UUID），贯穿该轮检索/工具调用/生成；子代理派发沿用自身派发 runId 作子 span，父子关系经 `DispatchContext.parentTurnRunId` 透传（无新表），并经会话父子链（`chat_session.parent_session_id`）可查。
-- **返回结构（T2.2）**：`{runId, generatedAt, llmCalls[], tokenUsages[], summary{llmCallCount, tokenUsageCount, totalPromptTokens, totalCompletionTokens, totalTokens, totalCost, errorCount}, lifecycleNote}`。
-- **lifecycleNote**：生命周期事件语义说明——本项目无事件持久化表，子代理生命周期事件（subagent_started/running/completed/failed）经 SSE 实时推送不留档，回放仅含 token_usage + llm_call_log 两类数据（复核修正）。
-- **数据来源（T2.1）**：V10 迁移为 `token_usage`/`llm_call_log` 新增 `run_id` 列 + 索引（只加列不改既有列语义）；`TraceExporter`（T2.3）为 OTel GenAI 导出预留接口，当前空实现，不引 SDK。
+- **返回结构（T2.2）**：`{runId, generatedAt, llmCalls[], tokenUsages[], workflowRuns[], summary{llmCallCount, tokenUsageCount, workflowRunCount, totalPromptTokens, totalCompletionTokens, totalTokens, totalCost, workflowTotalDurationMs, errorCount}, lifecycleNote}`。
+- **lifecycleNote**：生命周期事件语义说明——本项目无事件持久化表，子代理生命周期事件（subagent_started/running/completed/failed）经 SSE 实时推送不留档，回放仅含 token_usage + llm_call_log + workflow_runtime 三类数据（复核修正）。
+- **数据来源（T2.1）**：V10 迁移为 `token_usage`/`llm_call_log` 新增 `run_id` 列 + 索引（只加列不改既有列语义）；V11 回归修复为 `workflow_runtime` 新增 `run_id` 列 + 索引（SSE / 调度触发写入，3 参引擎调用兼容为 NULL），回放按同键纳入 `workflowRuns` 与耗时汇总；`TraceExporter`（T2.3）为 OTel GenAI 导出预留接口，当前空实现，不引 SDK。
 
 ---
 

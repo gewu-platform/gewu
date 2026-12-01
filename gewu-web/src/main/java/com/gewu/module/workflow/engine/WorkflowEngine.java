@@ -58,7 +58,7 @@ public class WorkflowEngine {
     }
 
     /**
-     * 执行工作流（阻塞至终态）。
+     * 执行工作流（阻塞至终态，兼容既有 3 参调用：runId 传 null）。
      *
      * @param graph    已校验的工作流图
      * @param input    运行输入（预置进上下文，如 {"query": "..."}）
@@ -67,9 +67,24 @@ public class WorkflowEngine {
      */
     public WorkflowRuntimeEntity run(WorkflowGraph graph, Map<String, Object> input,
                                      EventListener listener) {
+        return run(graph, input, listener, null);
+    }
+
+    /**
+     * 执行工作流（阻塞至终态），并把统一 trace runId 写入运行时留档。
+     *
+     * @param graph    已校验的工作流图
+     * @param input    运行输入（预置进上下文，如 {"query": "..."}）
+     * @param listener 事件监听器，可为 null
+     * @param runId    统一 trace 标识（工作流 SSE / 调度触发生成；可为 null 保持旧调用兼容）
+     * @return 运行时留档行（含最终状态与 runId）
+     */
+    public WorkflowRuntimeEntity run(WorkflowGraph graph, Map<String, Object> input,
+                                     EventListener listener, String runId) {
         WorkflowContext ctx = new WorkflowContext(input);
         WorkflowRuntimeEntity runtime = new WorkflowRuntimeEntity();
         runtime.setWorkflowId(graph.getId());
+        runtime.setRunId(runId);
         runtime.setStatus("running");
         runtime.setInputJson(toJsonSafe(input));
         runtime.setStartTime(LocalDateTime.now());
