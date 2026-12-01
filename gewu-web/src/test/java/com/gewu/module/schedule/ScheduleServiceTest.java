@@ -19,9 +19,13 @@ import java.util.concurrent.ScheduledExecutorService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -97,12 +101,12 @@ class ScheduleServiceTest {
         ScheduleEntity due = schedule(1L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-1");
         due.setNextRunAt(NOW.minusSeconds(5));
         when(mapper.selectList(any())).thenReturn(List.of(due));
-        when(execution.execute(due)).thenReturn("run-1");
+        when(execution.execute(eq(due), anyString())).thenReturn("run-1");
 
         int triggered = service.tick(NOW);
 
         assertThat(triggered).isEqualTo(1);
-        verify(execution).execute(due);
+        verify(execution).execute(eq(due), anyString());
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
         verify(mapper).updateById(captor.capture());
         ScheduleEntity patch = captor.getValue();
@@ -114,11 +118,13 @@ class ScheduleServiceTest {
 
     @Test
     void 到期触发_工作流失败仍重算nextRunAt推进下一轮() {
-        // 执行留档 failed 由 executionService 内部消化（返回 runId 不抛出），调度器照常推进
+        // 执行留档 failed 由 executionService 内部消化（返回 runId 不抛出），调度器照常推进；
+        // V2.12.1 T4：retry-max 默认 0=关闭重试，单次执行失败仅留档告警（重试语义见专项用例）
         ScheduleEntity due = schedule(2L, "0 * * * * *", null, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-x");
         due.setNextRunAt(NOW.minusSeconds(1));
         when(mapper.selectList(any())).thenReturn(List.of(due));
-        when(execution.execute(due)).thenReturn("run-2");
+        when(execution.execute(eq(due), anyString())).thenReturn("run-2");
+        when(execution.isTriggerFailed("run-2")).thenReturn(true);
 
         assertThat(service.tick(NOW)).isEqualTo(1);
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
@@ -135,19 +141,24 @@ class ScheduleServiceTest {
         ScheduleEntity healthy = schedule(2L, null, 300L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-ok");
         healthy.setNextRunAt(NOW.minusSeconds(3));
         when(mapper.selectList(any())).thenReturn(List.of(broken, healthy));
-        when(execution.execute(broken)).thenThrow(new RuntimeException("boom"));
-        when(execution.execute(healthy)).thenReturn("run-2");
+        when(execution.execute(eq(broken), anyString())).thenThrow(new RuntimeException("boom"));
+        when(execution.execute(eq(healthy), anyString())).thenReturn("run-2");
 
-        // 不抛出：主循环吞掉单任务异常，healthy 仍被触发
+        // 不抛出：主循环吞掉单任务异常，healthy 仍被触发；
+        // V2.12.1 T4：broken 的异常被 executeWithRetry 吸收（未受理不重试），同样计为已触发
         int triggered = service.tick(NOW);
 
-        assertThat(triggered).isEqualTo(1);
-        verify(execution).execute(broken);
-        verify(execution).execute(healthy);
-        // 仅 healthy 完成触发并回写推进
+        assertThat(triggered).isEqualTo(2);
+        verify(execution).execute(eq(broken), anyString());
+        verify(execution).execute(eq(healthy), anyString());
+        // broken 未受理（异常）不重试：仅 1 次
+        verify(execution, times(1)).execute(eq(broken), anyString());
+        // 两个任务都回写推进（broken 虽未受理，回写 last_run_at/next_run_at 避免重复扫描——
+        // V2.12.1 起重复投递由幂等键去重）
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
-        verify(mapper).updateById(captor.capture());
-        assertThat(captor.getValue().getId()).isEqualTo(2L);
+        verify(mapper, times(2)).updateById(captor.capture());
+        assertThat(captor.getAllValues()).extracting(ScheduleEntity::getId)
+                .containsExactlyInAnyOrder(1L, 2L);
     }
 
     @Test
@@ -156,7 +167,7 @@ class ScheduleServiceTest {
         // tickSafely 必须吞掉扫描异常，否则守护线程静默终止后续轮询
         org.assertj.core.api.Assertions.assertThatCode(() -> service.tickSafely())
                 .doesNotThrowAnyException();
-        verify(execution, never()).execute(any());
+        verify(execution, never()).execute(any(), any());
     }
 
     // ==================== 4. 重启恢复重算 ====================
@@ -199,6 +210,110 @@ class ScheduleServiceTest {
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
         verify(mapper).updateById(captor.capture());
         assertThat(captor.getValue().getId()).isEqualTo(2L);
+    }
+
+    // ==================== 5. V2.12.1 T2/T4：幂等键与触发重试 ====================
+
+    @Test
+    void 幂等键_确定性_scheduleId加scheduledTick毫秒() {
+        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        LocalDateTime tick = LocalDateTime.of(2026, 11, 30, 10, 30, 0);
+        long expectedMs = tick.atZone(zone).toInstant().toEpochMilli();
+
+        // 确定性键：schedule:{id}:{scheduledTick 毫秒}
+        assertThat(ScheduleService.idempotencyKey(7L, tick, zone))
+                .isEqualTo("schedule:7:" + expectedMs);
+        // 同 tick 同键（重复投递去重的根基）、不同 tick/不同 id 不同键
+        assertThat(ScheduleService.idempotencyKey(7L, tick, zone))
+                .isEqualTo(ScheduleService.idempotencyKey(7L, tick, zone));
+        assertThat(ScheduleService.idempotencyKey(7L, tick.plusSeconds(10), zone))
+                .isNotEqualTo(ScheduleService.idempotencyKey(7L, tick, zone));
+        assertThat(ScheduleService.idempotencyKey(8L, tick, zone))
+                .isNotEqualTo(ScheduleService.idempotencyKey(7L, tick, zone));
+        // next_run_at 缺失：回退 unknown 占位（不撞唯一索引）
+        assertThat(ScheduleService.idempotencyKey(7L, null, zone)).isEqualTo("schedule:7:unknown");
+    }
+
+    @Test
+    void 触发失败_按指数退避重试且重试幂等键加attempt后缀() {
+        ScheduleEntity due = schedule(3L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-r");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        when(execution.execute(eq(due), anyString())).thenReturn("run-f");
+        when(execution.isTriggerFailed("run-f")).thenReturn(true);
+        List<Long> backoffs = new java.util.ArrayList<>();
+        service.backoffSleeper = backoffs::add;
+        service.scheduleRetryMax = 2;
+        service.scheduleRetryBackoffMs = 100;
+
+        service.tick(NOW);
+
+        // 首轮 + 2 次重试 = 3 次触发
+        verify(execution, times(3)).execute(eq(due), anyString());
+        // 首轮确定性幂等键；重试键加 :attempt-N 后缀
+        String baseKey = ScheduleService.idempotencyKey(3L, NOW.minusSeconds(5), ZoneId.systemDefault());
+        verify(execution).execute(eq(due), eq(baseKey));
+        verify(execution).execute(eq(due), eq(baseKey + ":attempt-1"));
+        verify(execution).execute(eq(due), eq(baseKey + ":attempt-2"));
+        // 指数退避：100ms → 200ms
+        assertThat(backoffs).containsExactly(100L, 200L);
+    }
+
+    @Test
+    void 触发重试_成功即停止不再继续重试() {
+        ScheduleEntity due = schedule(4L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-s");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        // 首轮失败、第 1 次重试成功
+        when(execution.execute(eq(due), anyString())).thenReturn("run-a", "run-b");
+        when(execution.isTriggerFailed("run-a")).thenReturn(true);
+        when(execution.isTriggerFailed("run-b")).thenReturn(false);
+        service.backoffSleeper = ms -> { };
+        service.scheduleRetryMax = 3;
+        service.scheduleRetryBackoffMs = 10;
+
+        service.tick(NOW);
+
+        // 重试成功即停：不再发起 attempt-2/3
+        verify(execution, times(2)).execute(eq(due), anyString());
+        verify(execution).execute(eq(due), contains(":attempt-1"));
+        verify(execution, never()).execute(eq(due), contains(":attempt-2"));
+        // 回写照常推进
+        verify(mapper).updateById(any(ScheduleEntity.class));
+    }
+
+    @Test
+    void 重试默认关闭_失败也只执行一次且零退避() {
+        ScheduleEntity due = schedule(5L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-d");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        when(execution.execute(eq(due), anyString())).thenReturn("run-x");
+        when(execution.isTriggerFailed("run-x")).thenReturn(true);
+        List<Long> backoffs = new java.util.ArrayList<>();
+        service.backoffSleeper = backoffs::add;
+        // 不设 scheduleRetryMax：字段默认 0=关闭（与既有单次触发行为零差异）
+
+        service.tick(NOW);
+
+        verify(execution, times(1)).execute(eq(due), anyString());
+        assertThat(backoffs).isEmpty();
+        // 失败仍回写推进下一轮（既有语义）
+        verify(mapper).updateById(any(ScheduleEntity.class));
+    }
+
+    @Test
+    void 未受理_runId为null_不重试直接返回() {
+        ScheduleEntity due = schedule(6L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-n");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        when(execution.execute(eq(due), anyString())).thenReturn(null);
+        service.scheduleRetryMax = 2;
+        service.scheduleRetryBackoffMs = 10;
+
+        service.tick(NOW);
+
+        // 未受理（未留档）重试无法改善：仅 1 次，不进入重试
+        verify(execution, times(1)).execute(eq(due), anyString());
     }
 
     // ==================== fixture ====================

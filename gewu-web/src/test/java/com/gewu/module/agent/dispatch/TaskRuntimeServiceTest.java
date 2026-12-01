@@ -121,4 +121,72 @@ class TaskRuntimeServiceTest {
         verify(mapper).insert(captor.capture());
         assertThat(captor.getValue().getPayloadDigest()).hasSize(2000);
     }
+
+    // ==================== V2.12.1 T1：幂等键受理 ====================
+
+    @Test
+    void 幂等键_首次受理_落库并携带幂等键返回入参runId() {
+        when(mapper.insert(any(TaskRuntimeEntity.class))).thenReturn(1);
+
+        String effective = service.recordQueued("run-9", "workflow", null, "schedule:1",
+                "workflow:wf-1", "schedule:1:1732953000000");
+
+        assertThat(effective).isEqualTo("run-9");
+        org.mockito.ArgumentCaptor<TaskRuntimeEntity> captor =
+                org.mockito.ArgumentCaptor.forClass(TaskRuntimeEntity.class);
+        verify(mapper).insert(captor.capture());
+        assertThat(captor.getValue().getIdempotencyKey()).isEqualTo("schedule:1:1732953000000");
+    }
+
+    @Test
+    void 幂等键_重复受理_返回既有行runId而非新建() {
+        // 唯一索引冲突 → 按幂等键查回既有行 → 返回既有 runId（调用方必须停止执行）
+        when(mapper.insert(any(TaskRuntimeEntity.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_task_runtime_idempotency"));
+        TaskRuntimeEntity existing = new TaskRuntimeEntity();
+        existing.setRunId("run-existing");
+        when(mapper.selectOne(any())).thenReturn(existing);
+
+        String effective = service.recordQueued("run-new", "workflow", null, "schedule:1",
+                "workflow:wf-1", "schedule:1:1732953000000");
+
+        assertThat(effective).isEqualTo("run-existing");
+    }
+
+    @Test
+    void 幂等键_冲突但既有行查不到_按落库失败返回null() {
+        when(mapper.insert(any(TaskRuntimeEntity.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_task_runtime_idempotency"));
+        when(mapper.selectOne(any())).thenReturn(null);
+
+        assertThat(service.recordQueued("run-new", "workflow", null, "o",
+                "d", "schedule:1:1")).isNull();
+    }
+
+    @Test
+    void 幂等键为null_行为与既有受理完全一致() {
+        // 6 参重载 null 键：落库成功同 5 参；落库失败同样仅告警不阻断（返回 null）
+        when(mapper.insert(any(TaskRuntimeEntity.class))).thenReturn(1);
+        assertThat(service.recordQueued("run-a", null, "w", "s", "t", null)).isEqualTo("run-a");
+        org.mockito.ArgumentCaptor<TaskRuntimeEntity> captor =
+                org.mockito.ArgumentCaptor.forClass(TaskRuntimeEntity.class);
+        verify(mapper).insert(captor.capture());
+        assertThat(captor.getValue().getIdempotencyKey()).isNull();
+
+        when(mapper.insert(any(TaskRuntimeEntity.class))).thenThrow(new RuntimeException("db down"));
+        assertThat(service.recordQueued("run-b", null, "w", "s", "t", null)).isNull();
+    }
+
+    @Test
+    void 幂等键超长截断至128() {
+        when(mapper.insert(any(TaskRuntimeEntity.class))).thenReturn(1);
+        String longKey = "k".repeat(200);
+
+        service.recordQueued("run-c", null, "w", null, "t", longKey);
+
+        org.mockito.ArgumentCaptor<TaskRuntimeEntity> captor =
+                org.mockito.ArgumentCaptor.forClass(TaskRuntimeEntity.class);
+        verify(mapper).insert(captor.capture());
+        assertThat(captor.getValue().getIdempotencyKey()).hasSize(128);
+    }
 }

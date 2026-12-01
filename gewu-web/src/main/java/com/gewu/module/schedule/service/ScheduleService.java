@@ -6,6 +6,7 @@ import com.gewu.module.schedule.mapper.ScheduleMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.support.CronExpression;
@@ -52,6 +53,27 @@ public class ScheduleService implements DisposableBean {
     private final ScheduledExecutorService scheduler;
     /** 可注入时钟（测试用）；生产为系统默认时区 */
     private final ZoneId zone;
+
+    /**
+     * V2.12.1 T4：调度触发失败额外重试次数（指数退避）。0=关闭（默认，与既有单次触发行为一致）；
+     * 建议生产置 1。配置 GEWU_SCHEDULE_RETRY_MAX。
+     */
+    @Value("${gewu.schedule.retry-max:0}")
+    int scheduleRetryMax;
+
+    /** V2.12.1 T4：重试退避基线毫秒（指数：backoff * 2^(attempt-1)）。配置 GEWU_SCHEDULE_RETRY_BACKOFF_MS */
+    @Value("${gewu.schedule.retry-backoff-ms:30000}")
+    long scheduleRetryBackoffMs;
+
+    /** 退避睡眠（V2.12.1 T4；包内可替换用于测试）。约定：不抛出，被中断则恢复中断位后返回 */
+    java.util.function.LongConsumer backoffSleeper = ms -> {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("[Schedule] 退避睡眠被中断，放弃后续重试");
+        }
+    };
 
     @Autowired
     public ScheduleService(ScheduleMapper scheduleMapper, ScheduleExecutionService executionService) {
@@ -167,15 +189,20 @@ public class ScheduleService implements DisposableBean {
     }
 
     /**
-     * 触发单个到期调度：执行（内部含留档）→ 回写 last_run_at → 重算 next_run_at。
+     * 触发单个到期调度：执行（内部含留档，V2.12.1 T2 带确定性幂等键）→
+     * 失败时按指数退避重试（T4）→ 回写 last_run_at → 重算 next_run_at。
      * next_run_at 重算失败时降级为禁用位不动的原地告警（下次 tick 会重试触发——
-     * 幂等性由触发执行本身的工作流运行语义保证：重复触发只是一次新的留档运行）。
+     * V2.12.1 起重复投递由确定性幂等键去重，不会重复执行）。
      */
     private void triggerOne(ScheduleEntity row, LocalDateTime now) {
         LocalDateTime previousNext = row.getNextRunAt();
         log.info("[Schedule] 触发调度：id={}, name={}, payloadType={}, payloadRef={}",
                 row.getId(), row.getName(), row.getPayloadType(), row.getPayloadRef());
-        executionService.execute(row);
+        // V2.12.1 T2：确定性幂等键 = schedule:{id}:{scheduledTick 毫秒}（本轮 next_run_at 时间戳）。
+        // 同一触发点被重复投递（调度器重试/多实例双跳/next_run_at 回写失败后的下轮重扫）时，
+        // 幂等键命中既有受理行，不重复执行
+        String idempotencyKey = idempotencyKey(row.getId(), previousNext);
+        executeWithRetry(row, idempotencyKey);
 
         // 回写 last_run_at + 重算 next_run_at（以本轮应触发时间为基准，避免慢轮询快进）
         LocalDateTime base = previousNext != null && previousNext.isAfter(now) ? previousNext : now;
@@ -197,6 +224,75 @@ public class ScheduleService implements DisposableBean {
         } catch (Exception e) {
             log.warn("[Schedule] 触发回写失败（不影响已触发的执行留档）：id={}, err={}",
                     row.getId(), e.getMessage());
+        }
+    }
+
+    // ==================== V2.12.1 T2/T4：幂等键与触发重试 ====================
+
+    /** V2.12.1 T2：调度触发幂等键（next_run_at 毫秒时间戳；缺失时回退 unknown，不撞索引） */
+    static String idempotencyKey(Long scheduleId, LocalDateTime scheduledTick, ZoneId zone) {
+        if (scheduledTick == null) {
+            return "schedule:" + scheduleId + ":unknown";
+        }
+        long tickMs = scheduledTick.atZone(zone).toInstant().toEpochMilli();
+        return "schedule:" + scheduleId + ":" + tickMs;
+    }
+
+    private String idempotencyKey(Long scheduleId, LocalDateTime scheduledTick) {
+        return idempotencyKey(scheduleId, scheduledTick, zone);
+    }
+
+    /**
+     * V2.12.1 T4：触发执行 + 失败指数退避重试。
+     *
+     * <p>失败判定（isTriggerFailed）：留档终态 failed（受理前失败或同步工作流执行失败）→ 重试；
+     * 未受理（runId=null）/行缺失（留档旁路失败）→ 不重试；agent_message 异步受理成功
+     * （queued）即视为触发成功——受理后的异步执行失败不做调度级重试（fire-and-forget 不变）。</p>
+     *
+     * <p>重试语义：额外重试 scheduleRetryMax 次（0=关闭，默认，与既有单次触发零差异）；
+     * 第 N 次重试幂等键 = 基础键 + {@code :attempt-N}（避免与首轮受理行撞幂等唯一索引）；
+     * 退避 = backoffMs × 2^(attempt-1)。退避睡眠在调度器单线程上执行——与既有「同步执行
+     * 工作流阻塞 tick」同一取舍，重试次数有上限故阻塞有界。重试次数经本方法日志留档。</p>
+     */
+    void executeWithRetry(ScheduleEntity row, String baseIdempotencyKey) {
+        int maxAttempts = Math.max(0, scheduleRetryMax) + 1;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            String idemKey = attempt == 0
+                    ? baseIdempotencyKey
+                    : baseIdempotencyKey + ":attempt-" + attempt;
+            String runId;
+            try {
+                runId = executionService.execute(row, idemKey);
+            } catch (Exception e) {
+                // execute 内部已失败隔离不外抛；此处兑底按未受理处理（不阻断主循环）
+                log.warn("[Schedule] 触发执行异常（按未受理处理）：id={}, attempt={}, err={}",
+                        row.getId(), attempt, e.getMessage());
+                runId = null;
+            }
+            if (runId == null) {
+                // 未受理（未留档）：重试无法改善，直接返回（对齐 isTriggerFailed 的保守不重试）
+                log.warn("[Schedule] 触发未受理（未留档），不重试：id={}, attempt={}/{}, idemKey={}",
+                        row.getId(), attempt + 1, maxAttempts, idemKey);
+                return;
+            }
+            if (!executionService.isTriggerFailed(runId)) {
+                if (attempt > 0) {
+                    log.info("[Schedule] 重试成功：id={}, attempt={}, runId={}", row.getId(), attempt, runId);
+                }
+                return;
+            }
+            log.warn("[Schedule] 触发失败（留档 failed）：id={}, attempt={}/{}, runId={}, idemKey={}",
+                    row.getId(), attempt + 1, maxAttempts, runId, idemKey);
+            if (attempt < maxAttempts - 1) {
+                long backoff = scheduleRetryBackoffMs * (1L << attempt);
+                log.info("[Schedule] {}ms 后重试（指数退避）：id={}, nextAttempt={}/{}, idemKey={}",
+                        backoff, row.getId(), attempt + 2, maxAttempts, idemKey + ":attempt-" + (attempt + 1));
+                backoffSleeper.accept(backoff);
+                if (Thread.currentThread().isInterrupted()) {
+                    log.warn("[Schedule] 线程被中断，放弃后续重试：id={}", row.getId());
+                    return;
+                }
+            }
         }
     }
 

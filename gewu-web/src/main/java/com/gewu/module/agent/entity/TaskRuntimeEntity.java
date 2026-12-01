@@ -59,5 +59,11 @@ public class TaskRuntimeEntity implements Serializable {
     /** 失败原因（failed 时写入；重启恢复统一标记 server restart） */
     private String errorMsg;
 
+    /**
+     * 幂等键（V2.12.1 T1）：调度触发确定性键 schedule:{id}:{tick毫秒}，重试加 :attempt-N 后缀。
+     * NULL=无幂等保护（既有行为零改变）；非 NULL 由唯一部分索引去重。
+     */
+    private String idempotencyKey;
+
     private LocalDateTime createTime;
 }

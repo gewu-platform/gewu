@@ -42,6 +42,9 @@ public class TaskRuntimeService {
     /** 载荷/结果摘要截断长度（对齐 workflow_runtime_node.output_json 截断 2000 的既有约定） */
     public static final int DIGEST_MAX_CHARS = 2000;
 
+    /** 幂等键最大长度（对齐列宽 VARCHAR(128)，V2.12.1 T1） */
+    public static final int IDEMPOTENCY_KEY_MAX = 128;
+
     private final TaskRuntimeMapper taskRuntimeMapper;
 
     // ==================== 状态机迁移 ====================
@@ -54,6 +57,28 @@ public class TaskRuntimeService {
      */
     public boolean recordQueued(String runId, String taskType, String workerAgentId,
                                 String parentSessionId, String payloadDigest) {
+        // V2.12.1 T1：null 幂等键下 6 参重载与原实现行为等价（成功非 null/失败 null），映射回 boolean
+        return recordQueued(runId, taskType, workerAgentId, parentSessionId, payloadDigest, null) != null;
+    }
+
+    /**
+     * V2.12.1 T1：带幂等键的受理登记重载。
+     *
+     * <p>幂等语义：幂等键为 NULL 时与 5 参重载完全等价（零改变）；非 NULL 时命中
+     * 唯一部分索引冲突（重复触发/多实例双跳）则<b>不新建</b>，改为返回已有行的 runId
+     * ——调度器拿到的仍是一个有效 runId，只是本次触达未产生新任务。唯一索引冲突之外的
+     * 落库失败仍仅告警不阻断派发主链路（旁路留档语义不变）。</p>
+     *
+     * <p>注意：DB 不可用时无法查既有行，返回 false（与既有失败语义一致）；
+     * 调用方（调度触发）此时会视为受理失败走重试/留档路径。</p>
+     *
+     * @param idempotencyKey 幂等键（调度触发为 schedule:{id}:{tick毫秒}；null/blank = 无幂等保护）
+     * @return 实际生效的 runId：新建受理返回入参 runId；幂等命中返回<b>既有行 runId</b>（调用方
+     *         必须停止执行，去重语义）；落库失败/DB 异常返回 null（旁路：调用方可无幂等保护继续）
+     */
+    public String recordQueued(String runId, String taskType, String workerAgentId,
+                               String parentSessionId, String payloadDigest, String idempotencyKey) {
+        boolean hasKey = idempotencyKey != null && !idempotencyKey.isBlank();
         try {
             TaskRuntimeEntity e = new TaskRuntimeEntity();
             e.setRunId(runId);
@@ -62,12 +87,37 @@ public class TaskRuntimeService {
             e.setWorkerAgentId(workerAgentId);
             e.setParentSessionId(parentSessionId);
             e.setPayloadDigest(truncate(payloadDigest));
-            taskRuntimeMapper.insert(e);
-            return true;
+            if (hasKey) {
+                e.setIdempotencyKey(truncateKey(idempotencyKey));
+            }
+            try {
+                taskRuntimeMapper.insert(e);
+                return runId;
+            } catch (Exception dup) {
+                if (!hasKey) {
+                    throw dup;
+                }
+                // 幂等命中：同一幂等键已受理过——不新建，返回既有行 runId（本次触达零副作用）
+                TaskRuntimeEntity existing = taskRuntimeMapper.selectOne(
+                        new LambdaQueryWrapper<TaskRuntimeEntity>()
+                                .eq(TaskRuntimeEntity::getIdempotencyKey, truncateKey(idempotencyKey)));
+                if (existing != null) {
+                    log.info("[TaskRuntime] 幂等命中（返回既有行）：key={}, existingRunId={}, ignoredRunId={}",
+                            truncateKey(idempotencyKey), existing.getRunId(), runId);
+                    return existing.getRunId();
+                }
+                // 极端兜底：冲突但查不到既有行（DB 异常/索引异常），按落库失败处理
+                throw dup;
+            }
         } catch (Exception e) {
             log.warn("[TaskRuntime] 受理登记失败（不阻断派发）：runId={}, err={}", runId, e.getMessage());
-            return false;
+            return null;
         }
+    }
+
+    /** 幂等键上限 128（对齐列宽 VARCHAR(128)） */
+    private static String truncateKey(String key) {
+        return key.length() <= IDEMPOTENCY_KEY_MAX ? key : key.substring(0, IDEMPOTENCY_KEY_MAX);
     }
 
     /**

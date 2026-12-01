@@ -82,12 +82,24 @@ public class ScheduleExecutionService {
      * @return 留档 runId（未受理成功返回 null）
      */
     public String execute(com.gewu.module.schedule.entity.ScheduleEntity schedule) {
+        return execute(schedule, null);
+    }
+
+    /**
+     * V2.12.1 T2：带幂等键的触发执行重载。
+     *
+     * <p>幂等键由调度器生成：{@code schedule:{id}:{scheduledTick 毫秒}}（本轮 next_run_at
+     * 时间戳，T4 重试加 {@code :attempt-N} 后缀）。同键重复投递（调度器重试/多实例双跳）
+     * 命中幂等键时<b>不新建任务、不重复执行</b>，直接返回既有行 runId；
+     * idempotencyKey 为 null 时行为与 1 参版本完全一致（零改变）。</p>
+     */
+    public String execute(com.gewu.module.schedule.entity.ScheduleEntity schedule, String idempotencyKey) {
         String payloadType = schedule.getPayloadType();
         if (TYPE_WORKFLOW_RUN.equals(payloadType)) {
-            return executeWorkflowRun(schedule);
+            return executeWorkflowRun(schedule, idempotencyKey);
         }
         if (TYPE_AGENT_MESSAGE.equals(payloadType)) {
-            return executeAgentMessage(schedule);
+            return executeAgentMessage(schedule, idempotencyKey);
         }
         log.warn("[Schedule] 未知载荷类型（跳过执行）：schedule={}, payloadType={}",
                 schedule.getId(), payloadType);
@@ -96,8 +108,12 @@ public class ScheduleExecutionService {
 
     /**
      * workflow_run：调用 WorkflowEngine 阻塞执行工作流，运行留档进 task_runtime。
+     *
+     * <p>V2.12.1 T2：受理登记带确定性幂等键——同键重复投递命中时返回既有行 runId
+     * 且不重复执行工作流；幂等键 null 时走既有 5 参受理（零改变）。</p>
      */
-    private String executeWorkflowRun(com.gewu.module.schedule.entity.ScheduleEntity schedule) {
+    private String executeWorkflowRun(com.gewu.module.schedule.entity.ScheduleEntity schedule,
+                                      String idempotencyKey) {
         String runId = java.util.UUID.randomUUID().toString();
         String origin = scheduleOrigin(schedule.getId());
         long startedAtMs = System.currentTimeMillis();
@@ -110,8 +126,25 @@ public class ScheduleExecutionService {
                         "工作流定义不存在: " + schedule.getPayloadRef(), startedAtMs);
                 return runId;
             }
-            taskRuntimeService.recordQueued(runId, TaskRuntimeService.TYPE_WORKFLOW, null, origin,
-                    "workflow:" + schedule.getPayloadRef());
+            if (idempotencyKey == null) {
+                // 无幂等键：既有受理路径零改变
+                taskRuntimeService.recordQueued(runId, TaskRuntimeService.TYPE_WORKFLOW, null, origin,
+                        "workflow:" + schedule.getPayloadRef());
+            } else {
+                // V2.12.1 T1/T2：幂等受理——同键重复投递返回既有 runId，不重复执行工作流
+                String effectiveRunId = taskRuntimeService.recordQueued(runId,
+                        TaskRuntimeService.TYPE_WORKFLOW, null, origin,
+                        "workflow:" + schedule.getPayloadRef(), idempotencyKey);
+                if (effectiveRunId == null) {
+                    // 留档失败旁路：照常执行（与既有旁路语义一致）
+                    log.warn("[Schedule] 幂等受理落库失败（旁路继续执行）：schedule={}, idemKey={}",
+                            schedule.getId(), idempotencyKey);
+                } else if (!effectiveRunId.equals(runId)) {
+                    log.info("[Schedule] 幂等命中，跳过重复触发：schedule={}, idemKey={}, existingRunId={}",
+                            schedule.getId(), idempotencyKey, effectiveRunId);
+                    return effectiveRunId;
+                }
+            }
             taskRuntimeService.markRunning(runId);
             // 调度触发无 SSE 监听方，listener 传 null；runId 与 task_runtime 留档同值（两表同 runId）
             var runtime = workflowEngine.run(graph, Map.of(), null, runId);
@@ -147,7 +180,8 @@ public class ScheduleExecutionService {
      * <p>受理前失败（payload 非法 / 创建者不存在 / 未指定目标 Agent）仍留一行 failed，
      * 保证触发历史完整；受理后的一切执行成败由派发链路留档，本方法不感知。</p>
      */
-    private String executeAgentMessage(com.gewu.module.schedule.entity.ScheduleEntity schedule) {
+    private String executeAgentMessage(com.gewu.module.schedule.entity.ScheduleEntity schedule,
+                                       String idempotencyKey) {
         String origin = scheduleOrigin(schedule.getId());
         long startedAtMs = System.currentTimeMillis();
         try {
@@ -178,8 +212,16 @@ public class ScheduleExecutionService {
                     .callerAgentId(payload.agentId())
                     .unattended(Boolean.TRUE)
                     .build();
-            String runId = asyncTaskDispatcher.submit(TYPE_AGENT_MESSAGE_TASK_TYPE,
-                    payload.agentId(), payload.message(), ctx);
+            // V2.12.1 T1/T2：幂等键透传派发受理（同键重复投递不重复派发）；
+            // null 时走 4 参既有入口（零改变）
+            String runId;
+            if (idempotencyKey == null) {
+                runId = asyncTaskDispatcher.submit(TYPE_AGENT_MESSAGE_TASK_TYPE,
+                        payload.agentId(), payload.message(), ctx);
+            } else {
+                runId = asyncTaskDispatcher.submit(TYPE_AGENT_MESSAGE_TASK_TYPE,
+                        payload.agentId(), payload.message(), ctx, idempotencyKey);
+            }
             log.info("[Schedule] agent_message 已受理派发：schedule={}, runId={}, agent={}, creator={}(userId={})",
                     schedule.getId(), runId, payload.agentId(), schedule.getCreatorId(), creatorUserId);
             return runId;
@@ -232,6 +274,28 @@ public class ScheduleExecutionService {
             log.warn("[Schedule] 创建者解析失败：schedule={}, creator={}, err={}",
                     schedule.getId(), schedule.getCreatorId(), e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * V2.12.1 T4：判定一次触发的留档终态是否为 failed（调度重试判定用）。
+     *
+     * <p>语义：留档行 status=failed → true（受理前失败或同步工作流执行失败）；
+     * runId 为 null（未受理）→ false（未留档，重试无法改善，不重试）；行缺失
+     * （留档旁路失败）→ false（保守不重试，避免旁路 DB 异常放大为无限重试）。
+     * agent_message 异步受理成功（queued）→ false（受理即触发成功，
+     * 受理后的异步执行失败不做调度级重试，fire-and-forget 语义不变）。</p>
+     */
+    public boolean isTriggerFailed(String runId) {
+        if (runId == null || runId.isBlank()) {
+            return false;
+        }
+        try {
+            var row = taskRuntimeService.getByRunId(runId);
+            return row != null && TaskRuntimeService.STATUS_FAILED.equals(row.getStatus());
+        } catch (Exception e) {
+            log.warn("[Schedule] 触发终态判定失败（保守不重试）：runId={}, err={}", runId, e.getMessage());
+            return false;
         }
     }
 

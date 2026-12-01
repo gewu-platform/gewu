@@ -621,6 +621,7 @@ CREATE TABLE IF NOT EXISTS task_runtime (
     ended_at          TIMESTAMP       DEFAULT NULL,
     duration_ms       BIGINT          DEFAULT NULL,
     error_msg         TEXT            DEFAULT NULL,
+    idempotency_key   VARCHAR(128)    DEFAULT NULL,
     create_time       TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
 COMMENT ON TABLE task_runtime IS '通用任务运行时表（V2.11.0 R1 T1.1）：子 Agent / 工作流运行的受理留档与状态机';
@@ -634,10 +635,13 @@ COMMENT ON COLUMN task_runtime.worker_agent_id IS 'worker Agent 标识（task_ty
 COMMENT ON COLUMN task_runtime.started_at IS '执行开始时间（queued→running 迁移时写入）';
 COMMENT ON COLUMN task_runtime.ended_at IS '终态时间（completed/failed/cancelled 时写入）';
 COMMENT ON COLUMN task_runtime.duration_ms IS '执行耗时（毫秒，ended_at - started_at）';
-COMMENT ON COLUMN task_runtime.error_msg IS '失败原因（failed 时写入；重启恢复统一标记 server restart）';
+COMMENT ON COLUMN task_runtime.error_msg IS '失败原因（failed 时写入；重启恢复统一标记 server restart；执行超时统一标记 exec timeout，V2.12.1 T3）';
+COMMENT ON COLUMN task_runtime.idempotency_key IS '幂等键（V2.12.1 T1）：调度触发确定性键 schedule:{id}:{tick毫秒}，重试加 :attempt-N 后缀；NULL=无幂等保护（既有行为零改变）';
 
 -- 认领查询主键（runId 全局唯一）
 CREATE UNIQUE INDEX IF NOT EXISTS uk_task_runtime_run_id ON task_runtime(run_id);
+-- V2.12.1 T1：调度触发幂等去重（仅非 NULL 幂等键参与唯一约束，NULL 行互不冲突）
+CREATE UNIQUE INDEX IF NOT EXISTS uk_task_runtime_idempotency ON task_runtime(idempotency_key) WHERE idempotency_key IS NOT NULL;
 -- T1.4 重启恢复扫描：status=running
 CREATE INDEX IF NOT EXISTS idx_task_runtime_status ON task_runtime(status);
 CREATE INDEX IF NOT EXISTS idx_task_runtime_parent_session ON task_runtime(parent_session_id);

@@ -1,5 +1,6 @@
 package com.gewu.module.agent.dispatch;
 
+import com.gewu.module.audit.service.AuditService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -20,6 +21,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -142,5 +144,111 @@ class AsyncTaskDispatcherTest {
         assertThatThrownBy(() -> dispatcher.submit("w", "t", null))
                 .isInstanceOf(RejectedExecutionException.class);
         verify(runtime).markFailed(anyString(), contains("task submit rejected"), any());
+    }
+
+    // ==================== V2.12.1 T1：幂等受理 / T3：执行超时看门狗 ====================
+
+    @Test
+    void 幂等命中_返回既有runId且不重复执行() {
+        List<Runnable> captured = new java.util.ArrayList<>();
+        AsyncTaskDispatcher dispatcher = newDispatcher(captured::add);
+        // 受理撞幂等键：返回既有行 runId（与新生成的 UUID 不同）
+        when(runtime.recordQueued(anyString(), anyString(), anyString(), any(), anyString(), eq("schedule:1:100")))
+                .thenReturn("run-existing");
+
+        String runId = dispatcher.submit("subagent", "worker-a", "任务", null, "schedule:1:100");
+
+        assertThat(runId).isEqualTo("run-existing");
+        // 幂等命中：任务不入执行池、不进状态机
+        assertThat(captured).isEmpty();
+        verify(runtime, never()).markRunning(anyString());
+        verify(runtime, never()).markCompleted(anyString(), anyString(), any());
+    }
+
+    @Test
+    void 幂等键为null_等价既有4参入口照常执行() {
+        AsyncTaskDispatcher dispatcher = newDispatcher(Runnable::run);
+        when(runtime.recordQueued(anyString(), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn("run-ignored");
+
+        // null 键：走既有 5 参 recordQueued（不触及幂等重载），照常受理执行
+        String runId = dispatcher.submit("subagent", "worker-a", "任务", null, null);
+
+        verify(runtime).recordQueued(eq(runId), eq("subagent"), eq("worker-a"), any(), eq("任务"));
+        verify(runtime, never()).recordQueued(anyString(), anyString(), anyString(), any(), anyString(), any());
+        verify(runtime).markRunning(runId);
+        verify(runtime).markCompleted(eq(runId), any(), any());
+    }
+
+    @Test
+    void 超时看门狗_超时标记execTimeout并记审计且尽力中断线程() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        CountDownLatch timedOut = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        try {
+            runner = mock(SubAgentRunner.class);
+            runtime = mock(TaskRuntimeService.class);
+            AuditService audit = mock(AuditService.class);
+            AsyncTaskDispatcher dispatcher =
+                    new AsyncTaskDispatcher(runner, runtime, pool, audit, 200);
+            when(runtime.recordQueued(anyString(), anyString(), anyString(), any(), anyString()))
+                    .thenReturn(true);
+            // runSubAgent 可被中断（sleep 收到 interrupt 后抛出，证明看门狗已尽力 interrupt）
+            when(runner.runSubAgent(anyString(), anyString(), any(), anyString()))
+                    .thenAnswer(inv -> {
+                        try {
+                            Thread.sleep(5000);
+                        } catch (InterruptedException ie) {
+                            interrupted.countDown();
+                            throw ie;
+                        }
+                        return new SubAgentResult("不应到达", 0, List.of());
+                    });
+            when(runtime.markFailed(anyString(), eq(AsyncTaskDispatcher.EXEC_TIMEOUT_MSG), any()))
+                    .thenAnswer(inv -> {
+                        timedOut.countDown();
+                        return true;
+                    });
+
+            dispatcher.submit("subagent", "worker-slow", "长任务", null);
+
+            // 看门狗 200ms 到点：markFailed('exec timeout') + 审计（timeout 容忍看门狗线程调度延迟）
+            verify(runtime, timeout(3000)).markFailed(anyString(), eq(AsyncTaskDispatcher.EXEC_TIMEOUT_MSG), any());
+            verify(audit, timeout(3000)).record(eq(AsyncTaskDispatcher.AUDIT_ACTION_EXEC_TIMEOUT),
+                    eq("task_runtime"), anyString(), any(), eq(false));
+            // 尽力中断：执行线程收到 interrupt（不强杀，线程自行退出）
+            assertThat(interrupted.await(3, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void 超时关闭_无看门狗_长任务正常完成零超时干预() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        CountDownLatch done = new CountDownLatch(1);
+        try {
+            runner = mock(SubAgentRunner.class);
+            runtime = mock(TaskRuntimeService.class);
+            // execTimeoutMs=0：看门狗关闭（关闭语义，对齐 GEWU_TASK_EXEC_TIMEOUT_MS=0）
+            AsyncTaskDispatcher dispatcher =
+                    new AsyncTaskDispatcher(runner, runtime, pool, mock(AuditService.class), 0);
+            when(runtime.recordQueued(anyString(), anyString(), anyString(), any(), anyString()))
+                    .thenReturn(true);
+            when(runner.runSubAgent(anyString(), anyString(), any(), anyString()))
+                    .thenAnswer(inv -> {
+                        done.countDown();
+                        return new SubAgentResult("慢但完成", 1, List.of());
+                    });
+
+            String runId = dispatcher.submit("subagent", "worker-slow", "长任务", null);
+
+            assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(100); // 给潜在误触发的看门狗留窗口
+            verify(runtime, never()).markFailed(anyString(), eq(AsyncTaskDispatcher.EXEC_TIMEOUT_MSG), any());
+            verify(runtime).markCompleted(eq(runId), any(), any());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }
