@@ -1,6 +1,5 @@
 package com.gewu.module.knowledge.service;
 
-import com.gewu.client.VolcMultiModalEmbeddingModel;
 import com.gewu.infrastructure.storage.FileStorage;
 import com.gewu.module.knowledge.entity.DocumentChunk;
 import com.gewu.module.knowledge.entity.KnowledgeDocument;
@@ -71,6 +70,9 @@ public class KnowledgeIndexingService {
 
             log.info("[async] embedding {} chunks", chunks.size());
             List<DocumentChunk> chunkEntities = new ArrayList<>();
+            int embeddedChunks = 0;
+            boolean embeddingDegraded = false;
+            String embeddingError = null;
 
             for (int i = 0; i < chunks.size(); i += EMBEDDING_BATCH) {
                 int end = Math.min(i + EMBEDDING_BATCH, chunks.size());
@@ -80,9 +82,17 @@ public class KnowledgeIndexingService {
                         (chunks.size() + EMBEDDING_BATCH - 1) / EMBEDDING_BATCH,
                         batch.size());
 
-                // LangChain4j 接口批量向量化（multimodal 模式内部逐条串行，text 模式真批量）
-                List<dev.langchain4j.data.embedding.Embedding> embeddings =
-                        modelProviderService.getEmbeddingModel().embedAll(toSegments(batch)).content();
+                // V2.13.0 R2/T2.3：embedding 失败不再阻塞入库——降级 bm25-only（chunk 无向量）。
+                // 检索侧 NULL 向量自然被相似度比较过滤，bm25 路与 RRF 融合不受影响；
+                // 文档状态标记 degraded 可观测，embedding 恢复后重索引补齐向量。
+                List<dev.langchain4j.data.embedding.Embedding> embeddings = List.of();
+                try {
+                    embeddings = modelProviderService.getEmbeddingModel().embedAll(toSegments(batch)).content();
+                } catch (Exception ee) {
+                    embeddingDegraded = true;
+                    embeddingError = ee.getMessage();
+                    log.warn("[async] embedding 失败，本批降级 bm25-only 入库：{}", ee.getMessage());
+                }
 
                 for (int j = 0; j < batch.size(); j++) {
                     DocumentChunk chunk = new DocumentChunk();
@@ -91,9 +101,12 @@ public class KnowledgeIndexingService {
                     chunk.setContent(batch.get(j));
                     // V2.9.0 R1 T1.1：建索引时同步写入分词文本，供 BM25 路 to_tsvector(simple) 使用
                     chunk.setContentTokens(ChineseTokenizer.tokenize(batch.get(j)));
-                    float[] vec = embeddings.get(j).vector();
-                    chunk.setDimension(vec.length);
-                    chunk.setEmbedding(toVectorLiteral(vec));
+                    if (j < embeddings.size()) {
+                        float[] vec = embeddings.get(j).vector();
+                        chunk.setDimension(vec.length);
+                        chunk.setEmbedding(toVectorLiteral(vec));
+                        embeddedChunks++;
+                    }
                     chunkEntities.add(chunk);
                 }
             }
@@ -103,8 +116,17 @@ public class KnowledgeIndexingService {
             }
 
             doc.setStatus(2);
+            // V2.13.0 R2/T2.3 可观测：降级入库时 errorMsg 记录降级原因与补齐指引（不标 failed）
+            if (embeddingDegraded) {
+                doc.setErrorMsg("bm25-only 降级：embedding 失败（" + embeddingError + "）——已可 BM25 检索，"
+                        + "embedding 恢复后执行重索引补齐向量");
+                log.warn("[async] document processed (bm25-only degraded): {}, chunks: {}, embedded: {}",
+                        fileName, chunks.size(), embeddedChunks);
+            } else {
+                doc.setErrorMsg(null);
+                log.info("[async] document processed: {}, chunks: {}", fileName, chunks.size());
+            }
             documentMapper.updateById(doc);
-            log.info("[async] document processed: {}, chunks: {}", fileName, chunks.size());
 
         } catch (Exception e) {
             log.error("[async] document processing failed: {}", fileName, e);

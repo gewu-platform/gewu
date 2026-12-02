@@ -34,6 +34,13 @@ database/evals/
 3. 新增 query 时注意 BM25 为 **AND 语义**（jieba 分词后逐词 `&` 连接），query 的每个
    分词都必须出现在期望文档分词集内，一致性测试会校验（V2.12.2 起 AND 命中不足 topK 时
    运行时自动 OR 补充召回，但一致性校验仍按 AND 口径，新增 query 不依赖 OR 补充路径）。
+   保险写法：query 直接从期望文档原文摘取连续片段（V2.13.0 扩容语料的验证基准）。
+4. 语料规模（V2.13.0 R2）：corpus 52 篇（单段落 ≤800 字符单 chunk）、retrieval 108 条、
+   answer-golden 52 条（原四类 + refusal 拒答 / distractor 干扰两类）。新增语料必须
+   虚构测试数据，含真实人名/公司/内网地址一律打回（V2.13.0 R4 资产边界）。
+5. embedding 供应商（V2.13.0 R2）：统一通用 OpenAI 兼容客户端；当前配置为硅基流动
+   `BAAI/bge-m3`（1024 维），`document_chunk.embedding` 为 `vector(1024)` 可空。
+   更换供应商仅需管理页新增 embedding 行；换维度模型需迁移列宽并清空 chunks 重灌。
 
 ## 回答质量黄金集（V2.12.0 R4）
 

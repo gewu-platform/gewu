@@ -191,9 +191,10 @@ CREATE TABLE IF NOT EXISTS document_chunk (
     content     TEXT            NOT NULL,
     -- V2.9.0 R1 T1.1：jieba 分词后的文本（空格分隔），供 simple 配置 tsvector 全文检索
     content_tokens TEXT,
-    -- 维度与 embedding 模型输出对齐；doubao-embedding-vision 端点 2048（native 实测）。
+    -- V2.13.0 R2：维度 1024 对齐 BAAI/bge-m3（OpenAI 兼容协议）；embedding 可空——
+    -- embedding 失败时降级 bm25-only 入库（检索侧 NULL 向量自然被相似度比较过滤）。
     -- 如切换到其它模型，同步 ALTER TABLE ... ALTER COLUMN embedding TYPE vector(N)。
-    embedding   vector(2048)    NOT NULL,
+    embedding   vector(1024),
     dimension   INT             DEFAULT 0,
     create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
     update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
@@ -205,6 +206,8 @@ CREATE INDEX IF NOT EXISTS idx_document_chunk_document_id ON document_chunk(docu
 CREATE INDEX IF NOT EXISTS idx_document_chunk_chunk_index ON document_chunk(chunk_index);
 -- V2.9.0 R1 T1.1：BM25 路全文索引（表达式索引，必须与迁移 V5 同名同定义）
 CREATE INDEX IF NOT EXISTS idx_chunk_tsv ON document_chunk USING GIN (to_tsvector('simple', content_tokens));
+-- V2.13.0 R2：向量部分索引（仅对有向量的行建 HNSW；bm25-only 行不占索引空间）
+CREATE INDEX IF NOT EXISTS idx_chunk_embedding_hnsw ON document_chunk USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
 
 -- =============================================================
 -- 9. Prompt 模板表 (prompt_template)（P5）

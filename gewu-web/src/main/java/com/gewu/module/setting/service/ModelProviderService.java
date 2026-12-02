@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.gewu.client.EmbeddingModelConfig;
 import com.gewu.module.setting.config.ProviderSeedConfig.SeedProps;
 import com.gewu.client.LangChain4jConfig;
-import com.gewu.client.VolcMultiModalEmbeddingModel;
 import com.gewu.common.GewuCrypto;
 import com.gewu.module.setting.entity.LlmProvider;
 import com.gewu.module.setting.mapper.LlmProviderMapper;
@@ -14,6 +13,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
 
 /**
  * 模型配置中心服务（T3 核心：配置来源从 yml 单源升级为 DB 优先 + yml 兜底）
@@ -48,8 +49,8 @@ public class ModelProviderService {
      */
     private final AtomicLong embeddingConfigVersion = new AtomicLong(0);
 
-    /** embedding 实例缓存（volatile 保证跨线程可见） */
-    private volatile VolcMultiModalEmbeddingModel cachedEmbeddingModel;
+    /** embedding 实例缓存（volatile 保证跨线程可见；V2.13.0 起为通用 OpenAI 兼容客户端） */
+    private volatile EmbeddingModel cachedEmbeddingModel;
     private volatile long cachedAtVersion = -1;
 
     // ---- EmbeddingModelConfig 同名属性（@ConfigurationProperties 直接绑定 yml embedding 段，作为 DB 兜底源）----
@@ -127,9 +128,9 @@ public class ModelProviderService {
      * DB 有 embedding 配置 → 用 DB；否则回退 yml（原 @Bean 行为）。
      * 版本化缓存：配置版本与实例创建版本不一致时重建。
      */
-    public VolcMultiModalEmbeddingModel getEmbeddingModel() {
+    public EmbeddingModel getEmbeddingModel() {
         long version = embeddingConfigVersion.get();
-        VolcMultiModalEmbeddingModel cached = cachedEmbeddingModel;
+        EmbeddingModel cached = cachedEmbeddingModel;
         if (cached != null && cachedAtVersion == version) {
             return cached;
         }
@@ -138,7 +139,7 @@ public class ModelProviderService {
             if (cachedEmbeddingModel != null && cachedAtVersion == version) {
                 return cachedEmbeddingModel;
             }
-            VolcMultiModalEmbeddingModel created = createEmbeddingModel();
+            EmbeddingModel created = createEmbeddingModel();
             cachedEmbeddingModel = created;
             cachedAtVersion = version;
             log.info("[T3] embedding 模型实例已重建（配置版本 {}）", version);
@@ -147,28 +148,37 @@ public class ModelProviderService {
     }
 
     /**
-     * 构建当前生效配置的 embedding 实例
+     * 构建当前生效配置的 embedding 实例——统一走通用 OpenAI 兼容客户端（V2.13.0 R2/T2.3）。
+     * 任何暴露标准 /v1/embeddings 的端点均可接入（硅基流动/NewAPI 网关/OpenAI/智谱等），
+     * 火山 text 模式端点同样兼容；multimodal 专用客户端已随本版本移除（老板决策）。
      */
-    private VolcMultiModalEmbeddingModel createEmbeddingModel() {
+    private EmbeddingModel createEmbeddingModel() {
         LlmProvider db = providerMapper.selectOne(new LambdaQueryWrapper<LlmProvider>()
                 .eq(LlmProvider::getProviderType, "embedding")
                 .orderByDesc(LlmProvider::getIsActive)
                 .last("LIMIT 1"));
         if (db == null) {
-            // yml 兜底：与原 @Bean 行为完全一致
-            return new VolcMultiModalEmbeddingModel(
-                    embeddingModelConfig.getBaseUrl(),
-                    embeddingModelConfig.getApiKey(),
-                    embeddingModelConfig.getModel(),
-                    embeddingModelConfig.getDimension(),
-                    embeddingModelConfig.getMode());
+            // yml 兜底：同样走通用客户端
+            return openAiEmbedding(embeddingModelConfig.getBaseUrl(),
+                    embeddingModelConfig.getApiKey(), embeddingModelConfig.getModel());
         }
-        return new VolcMultiModalEmbeddingModel(
-                db.getBaseUrl(),
-                decryptKey(db),
-                db.getModelName(),
-                db.getDimension() != null ? db.getDimension() : embeddingModelConfig.getDimension(),
-                db.getMode() != null ? db.getMode() : embeddingModelConfig.getMode());
+        return openAiEmbedding(db.getBaseUrl(), decryptKey(db), db.getModelName());
+    }
+
+    /**
+     * 通用 OpenAI 兼容 embedding 客户端：baseUrl 到 /v1 层，客户端拼接 /embeddings；
+     * 硅基流动（https://api.siliconflow.cn/v1）/NewAPI 网关/火山 text 模式均同构。
+     */
+    private EmbeddingModel openAiEmbedding(String baseUrl, String apiKey, String modelName) {
+        String normalized = baseUrl == null ? null : baseUrl.replaceAll("/$", "");
+        return OpenAiEmbeddingModel.builder()
+                .baseUrl(normalized)
+                .apiKey(apiKey)
+                .modelName(modelName)
+                .timeout(java.time.Duration.ofSeconds(60))
+                .logRequests(true)
+                .logResponses(true)
+                .build();
     }
 
     // ==================== 写操作（触发刷新） ====================

@@ -1,11 +1,11 @@
 package com.gewu.module.memory.service;
 
-import com.gewu.client.VolcMultiModalEmbeddingModel;
 import com.gewu.module.memory.dto.MemorySearchResult;
 import com.gewu.module.memory.entity.MemoryEntry;
 import com.gewu.module.memory.mapper.MemoryEntryMapper;
 import com.gewu.module.setting.service.ModelProviderService;
 import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,14 +39,14 @@ class MemoryServiceTest {
 
     private MemoryEntryMapper mapper;
     private ModelProviderService modelProviderService;
-    private VolcMultiModalEmbeddingModel embeddingModel;
+    private EmbeddingModel embeddingModel;
     private MemoryService service;
 
     @BeforeEach
     void setUp() {
         mapper = mock(MemoryEntryMapper.class);
         modelProviderService = mock(ModelProviderService.class);
-        embeddingModel = mock(VolcMultiModalEmbeddingModel.class);
+        embeddingModel = mock(EmbeddingModel.class);
         when(modelProviderService.getEmbeddingModel()).thenReturn(embeddingModel);
         // 直接执行器：异步任务在测试线程内同步完成，便于断言
         service = new MemoryService(mapper, modelProviderService, Runnable::run);
@@ -64,7 +64,7 @@ class MemoryServiceTest {
     }
 
     private void embedVector(float... values) {
-        // VolcMultiModalEmbeddingModel.embed(String) 为默认接口方法；Mockito mock 会拦截它，
+        // EmbeddingModel.embed(String) 为默认接口方法；Mockito mock 会拦截它，
         // 必须直接打桩而不是打在 embedAll 上。
         when(embeddingModel.embed(anyString()))
                 .thenReturn(Response.from(Embedding.from(values)));

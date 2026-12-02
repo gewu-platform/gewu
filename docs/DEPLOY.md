@@ -584,9 +584,25 @@ Successfully applied 1 migration to schema "public", now at version v3
 |---|---|---|
 | `GEWU_LOG_FILE` | `logs/gewu-web.log` | 日志落盘路径。相对路径按 JVM 工作目录解析：容器 WORKDIR=/app → `/app/logs`；仓库根 `java -jar` → `logs/`；模块内 `mvn test`/IDE → `gewu-web/logs/`。需统一落点时显式覆盖 |
 | `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | BM25 路 AND 命中不足 topK 时以 OR 重查补足（AND 命中排前，按 chunkId 去重）；`false` 回到 V2.12.1 纯 AND 行为（V2.12.2 C2/R1） |
+| `GEWU_EVALS_ANSWER_TEMPERATURE` | `0.0` | 评测生成温度（V2.13.0 R1：确定性优先，与对话链路 0.7 解耦；经 `_t` 后缀缓存键独立建模型实例，对话链路零影响） |
+| `GEWU_EVALS_ABSOLUTE_FLOOR` | `0.7` | 回答门禁绝对水位：meanPointRecall 低于该值判失败（无基线时也生效，写基线模式同样判定）；`0`=关闭（V2.13.0 R1） |
+| `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | （同上表，已在 V2.12.2 节列出） |
 
 打包纪律（详见 FAQ Q12）：模式 B 本地打包进镜像前**先 clean**（`mvn clean package` 或手动删 target），
 防止 `target/classes` 中运行期残留物被携带进 jar。
+
+### embedding 供应商配置（V2.13.0 R2，通用客户端）
+
+> embedding 统一走通用 OpenAI 兼容客户端（`/v1/embeddings`），火山专用多模态客户端已移除。
+> 任何暴露标准 embeddings 端点的供应商均可接入：硅基流动（`BAAI/bge-m3`，1024 维）、
+> NewAPI 网关代理、OpenAI、智谱等。
+
+| 项 | 说明 |
+|---|---|
+| 配置入口 | 网页「设置 → 模型配置」新增 providerType=`embedding` 行（baseUrl 到 `/v1` 层、modelName、API Key），保存即热生效 |
+| 维度约束 | `document_chunk.embedding` 为 `vector(1024)`（对齐 bge-m3）；换模型维度不同时需 `ALTER TABLE ... TYPE vector(N)` + 清空 chunks 重灌 |
+| 降级语义 | embedding 失败/不可用时文档降级 bm25-only 入库（status=2 但 errorMsg 记录降级原因），检索走 BM25 路 + RRF，不阻断业务；恢复后重索引补齐向量 |
+| 部分索引 | HNSW 仅覆盖有向量的行（`WHERE embedding IS NOT NULL`），bm25-only 行不占索引空间 |
 
 ### 健康检查语义（V2.2.0）
 

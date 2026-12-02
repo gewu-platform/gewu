@@ -31,7 +31,9 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
     @Insert("INSERT INTO document_chunk " +
             "  (document_id, chunk_index, content, content_tokens, embedding, dimension, create_time, update_time) " +
             "VALUES (" +
-            "  #{documentId}, #{chunkIndex}, #{content}, #{contentTokens}, CAST(#{embedding} AS vector), " +
+            "  #{documentId}, #{chunkIndex}, #{content}, #{contentTokens}, " +
+            // V2.13.0 R2：embedding 可空（bm25-only 降级入库时 embedding=null → CAST(NULL) → NULL 向量）
+            "  CAST(#{embedding} AS vector), " +
             "  #{dimension}, " +
             "  COALESCE(#{createTime}, CURRENT_TIMESTAMP), " +
             "  COALESCE(#{updateTime}, CURRENT_TIMESTAMP)" +

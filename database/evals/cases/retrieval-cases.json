@@ -1,86 +1,1305 @@
 {
   "version": 1,
   "name": "retrieval-eval-v1",
-  "description": "V2.12.0 R1 T1.1 检索质量评测集：专有名词/型号/代码片段/自然语义四类场景各 12 条",
+  "description": "V2.13.0 R2 扩容：V2.12.0 R1 T1.1 检索质量评测集：专有名词/型号/代码片段/自然语义四类场景各 12 条（V2.13.0 扩至全集，新增同厂/同名干扰与边界声明语料）",
   "anchorRule": "断言锚定 = 文档名(docName) + chunk 内容摘要前 16 位(SHA-256, UTF-8)。禁止用分块主键锚定（新库迁移重放后 ID 不稳定）。contentDigest 对应语料文件全文（单段文档切块后唯一 chunk 的 content）。",
   "corpusDir": "database/evals/corpus",
   "cases": [
-    { "id": "proper-noun-01", "category": "proper-noun", "query": "回环门禁防止召回回退上线", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-02", "category": "proper-noun", "query": "星轨存储承载会话快照", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-03", "category": "proper-noun", "query": "工具注册器纳入风险分级清单", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-04", "category": "proper-noun", "query": "格物平台由四层组成", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-05", "category": "proper-noun", "query": "回环门禁在版本发布前做基线比对", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-06", "category": "proper-noun", "query": "星轨存储承载审计留档", "topK": 3, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-07", "category": "proper-noun", "query": "编排引擎串联工具调用与知识检索", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-08", "category": "proper-noun", "query": "格物平台支持原地升级", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-09", "category": "proper-noun", "query": "会话网关负责流式输出", "topK": 5, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-10", "category": "proper-noun", "query": "格物平台面向企业私有化部署", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-11", "category": "proper-noun", "query": "第三方能力通过工具注册器接入", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-    { "id": "proper-noun-12", "category": "proper-noun", "query": "格物平台核心由四层组成", "topK": 4, "expect": [ { "docName": "格物平台架构说明.md", "contentDigest": "30ba4709da9c4b7e" } ] },
-
-    { "id": "proper-noun-13", "category": "proper-noun", "query": "灵犀协议生成结构化评审单", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-14", "category": "proper-noun", "query": "评审单投射到各小组看板", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-15", "category": "proper-noun", "query": "萤火总线负责人有权回退变更", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-16", "category": "proper-noun", "query": "青梧公约约束跨组需求流转", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-17", "category": "proper-noun", "query": "青梧流程先由值日架构师做可行性初筛", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-18", "category": "proper-noun", "query": "青梧历史评审单保留三年", "topK": 3, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-19", "category": "proper-noun", "query": "评审单全组确认后自动归档", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-20", "category": "proper-noun", "query": "青梧是研发团队的协作公约", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-21", "category": "proper-noun", "query": "青梧保留历史评审供审计追溯", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-22", "category": "proper-noun", "query": "灵犀协议生成评审单", "topK": 5, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-23", "category": "proper-noun", "query": "值日架构师做可行性初筛", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-    { "id": "proper-noun-24", "category": "proper-noun", "query": "青梧公约用于约束跨组需求流转", "topK": 4, "expect": [ { "docName": "青梧协作公约.md", "contentDigest": "701d8df4ab2dd4f0" } ] },
-
-    { "id": "model-01", "category": "model", "query": "青云X300标准版带机量120台", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-02", "category": "model", "query": "QY-X300-Pro功耗", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-03", "category": "model", "query": "X300全系稳定版固件", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-04", "category": "model", "query": "QY-X300-Pro提供万兆光口", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-05", "category": "model", "query": "X300重置方法是长按复位键八秒", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-06", "category": "model", "query": "X300下一版固件计划引入IPv6前缀委派", "topK": 3, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-07", "category": "model", "query": "QY-X300-Pro内置双电源冗余", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-08", "category": "model", "query": "青云X300支持双5G频段聚合", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-09", "category": "model", "query": "青云X300面向百人以下办公网", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-10", "category": "model", "query": "QY-X300-Pro带机量400台", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-11", "category": "model", "query": "青云X300标准版整机功耗18瓦", "topK": 5, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-    { "id": "model-12", "category": "model", "query": "X300指示灯由蓝转橙后松开", "topK": 4, "expect": [ { "docName": "青云X300路由器技术手册.md", "contentDigest": "1063f4f2d5c69b96" } ] },
-
-    { "id": "model-13", "category": "model", "query": "HF-H9空机重量1450克", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-14", "category": "model", "query": "HF-H9T续航42分钟", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-15", "category": "model", "query": "H9系列配备北斗GPS双模定位", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-16", "category": "model", "query": "恒峰H9最大续航46分钟", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-17", "category": "model", "query": "H9电池低温预热至零上五度", "topK": 3, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-18", "category": "model", "query": "HF-H9T增加红外热成像", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-19", "category": "model", "query": "H9图传距离12公里", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-20", "category": "model", "query": "H9固件升级通过地面站软件完成", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-21", "category": "model", "query": "HF-H9抗风等级6级", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-22", "category": "model", "query": "HF-H9T起飞重量1650克", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-23", "category": "model", "query": "HF-H9T三轴增稳云台", "topK": 5, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-    { "id": "model-24", "category": "model", "query": "恒峰H9是工业级四旋翼无人机", "topK": 4, "expect": [ { "docName": "恒峰H9无人机参数手册.md", "contentDigest": "e9b6c96792340df0" } ] },
-
-    { "id": "code-01", "category": "code", "query": "脚本每轮按500分批拉取", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-02", "category": "code", "query": "靠idempotency_key去重", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-03", "category": "code", "query": "重试间隔RETRY_BACKOFF_MS", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-04", "category": "code", "query": "连续失败五次触发告警钩子", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-05", "category": "code", "query": "游标保存在cursor_checkpoint表", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-06", "category": "code", "query": "中断后重启会从checkpoint续跑", "topK": 3, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-07", "category": "code", "query": "加dry-run只校验不写入", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-08", "category": "code", "query": "命令行入口为java -jar", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-09", "category": "code", "query": "把业务库订单推送到数仓", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-10", "category": "code", "query": "连续失败五次后触发alert_on_stuck", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-11", "category": "code", "query": "sync_orders_incremental用于推送订单", "topK": 5, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-    { "id": "code-12", "category": "code", "query": "中断重启续跑无需人工对账", "topK": 4, "expect": [ { "docName": "订单增量同步脚本说明.md", "contentDigest": "9be744ac5f349c4d" } ] },
-
-    { "id": "semantic-01", "category": "semantic", "query": "住宿发票遗失按标准百分之八十报销", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-02", "category": "semantic", "query": "一线城市住宿费每晚不超过六百元", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-03", "category": "semantic", "query": "餐补每天一百元", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-04", "category": "semantic", "query": "高铁二等座无需事前审批", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-05", "category": "semantic", "query": "费用发生后三十天内提交报销", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-06", "category": "semantic", "query": "餐补当天往返减半", "topK": 3, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-07", "category": "semantic", "query": "乘机需提前在差旅系统提交申请", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-08", "category": "semantic", "query": "住宿费凭发票实报实销", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-09", "category": "semantic", "query": "票据遗失声明直属主管签字确认", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-10", "category": "semantic", "query": "其他城市住宿费不超过四百五十元", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-11", "category": "semantic", "query": "逾期提交需部门总监特批", "topK": 5, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] },
-    { "id": "semantic-12", "category": "semantic", "query": "餐补按出差自然日计算", "topK": 4, "expect": [ { "docName": "员工差旅报销制度.md", "contentDigest": "8859aae31aa0a6b4" } ] }
+    {
+      "id": "proper-noun-01",
+      "category": "proper-noun",
+      "query": "回环门禁防止召回回退上线",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-02",
+      "category": "proper-noun",
+      "query": "星轨存储承载会话快照",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-03",
+      "category": "proper-noun",
+      "query": "工具注册器纳入风险分级清单",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-04",
+      "category": "proper-noun",
+      "query": "格物平台由四层组成",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-05",
+      "category": "proper-noun",
+      "query": "回环门禁在版本发布前做基线比对",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-06",
+      "category": "proper-noun",
+      "query": "星轨存储承载审计留档",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-07",
+      "category": "proper-noun",
+      "query": "编排引擎串联工具调用与知识检索",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-08",
+      "category": "proper-noun",
+      "query": "格物平台支持原地升级",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-09",
+      "category": "proper-noun",
+      "query": "会话网关负责流式输出",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-10",
+      "category": "proper-noun",
+      "query": "格物平台面向企业私有化部署",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-11",
+      "category": "proper-noun",
+      "query": "第三方能力通过工具注册器接入",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-12",
+      "category": "proper-noun",
+      "query": "格物平台核心由四层组成",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台架构说明.md",
+          "contentDigest": "30ba4709da9c4b7e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-13",
+      "category": "proper-noun",
+      "query": "灵犀协议生成结构化评审单",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-14",
+      "category": "proper-noun",
+      "query": "评审单投射到各小组看板",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-15",
+      "category": "proper-noun",
+      "query": "萤火总线负责人有权回退变更",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-16",
+      "category": "proper-noun",
+      "query": "青梧公约约束跨组需求流转",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-17",
+      "category": "proper-noun",
+      "query": "青梧流程先由值日架构师做可行性初筛",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-18",
+      "category": "proper-noun",
+      "query": "青梧历史评审单保留三年",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-19",
+      "category": "proper-noun",
+      "query": "评审单全组确认后自动归档",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-20",
+      "category": "proper-noun",
+      "query": "青梧是研发团队的协作公约",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-21",
+      "category": "proper-noun",
+      "query": "青梧保留历史评审供审计追溯",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-22",
+      "category": "proper-noun",
+      "query": "灵犀协议生成评审单",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-23",
+      "category": "proper-noun",
+      "query": "值日架构师做可行性初筛",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-24",
+      "category": "proper-noun",
+      "query": "青梧公约用于约束跨组需求流转",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青梧协作公约.md",
+          "contentDigest": "701d8df4ab2dd4f0"
+        }
+      ]
+    },
+    {
+      "id": "model-01",
+      "category": "model",
+      "query": "青云X300标准版带机量120台",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-02",
+      "category": "model",
+      "query": "QY-X300-Pro功耗",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-03",
+      "category": "model",
+      "query": "X300全系稳定版固件",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-04",
+      "category": "model",
+      "query": "QY-X300-Pro提供万兆光口",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-05",
+      "category": "model",
+      "query": "X300重置方法是长按复位键八秒",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-06",
+      "category": "model",
+      "query": "X300下一版固件计划引入IPv6前缀委派",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-07",
+      "category": "model",
+      "query": "QY-X300-Pro内置双电源冗余",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-08",
+      "category": "model",
+      "query": "青云X300支持双5G频段聚合",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-09",
+      "category": "model",
+      "query": "青云X300面向百人以下办公网",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-10",
+      "category": "model",
+      "query": "QY-X300-Pro带机量400台",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-11",
+      "category": "model",
+      "query": "青云X300标准版整机功耗18瓦",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-12",
+      "category": "model",
+      "query": "X300指示灯由蓝转橙后松开",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X300路由器技术手册.md",
+          "contentDigest": "1063f4f2d5c69b96"
+        }
+      ]
+    },
+    {
+      "id": "model-13",
+      "category": "model",
+      "query": "HF-H9空机重量1450克",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-14",
+      "category": "model",
+      "query": "HF-H9T续航42分钟",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-15",
+      "category": "model",
+      "query": "H9系列配备北斗GPS双模定位",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-16",
+      "category": "model",
+      "query": "恒峰H9最大续航46分钟",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-17",
+      "category": "model",
+      "query": "H9电池低温预热至零上五度",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-18",
+      "category": "model",
+      "query": "HF-H9T增加红外热成像",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-19",
+      "category": "model",
+      "query": "H9图传距离12公里",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-20",
+      "category": "model",
+      "query": "H9固件升级通过地面站软件完成",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-21",
+      "category": "model",
+      "query": "HF-H9抗风等级6级",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-22",
+      "category": "model",
+      "query": "HF-H9T起飞重量1650克",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-23",
+      "category": "model",
+      "query": "HF-H9T三轴增稳云台",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "model-24",
+      "category": "model",
+      "query": "恒峰H9是工业级四旋翼无人机",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "恒峰H9无人机参数手册.md",
+          "contentDigest": "e9b6c96792340df0"
+        }
+      ]
+    },
+    {
+      "id": "code-01",
+      "category": "code",
+      "query": "脚本每轮按500分批拉取",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-02",
+      "category": "code",
+      "query": "靠idempotency_key去重",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-03",
+      "category": "code",
+      "query": "重试间隔RETRY_BACKOFF_MS",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-04",
+      "category": "code",
+      "query": "连续失败五次触发告警钩子",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-05",
+      "category": "code",
+      "query": "游标保存在cursor_checkpoint表",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-06",
+      "category": "code",
+      "query": "中断后重启会从checkpoint续跑",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-07",
+      "category": "code",
+      "query": "加dry-run只校验不写入",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-08",
+      "category": "code",
+      "query": "命令行入口为java -jar",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-09",
+      "category": "code",
+      "query": "把业务库订单推送到数仓",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-10",
+      "category": "code",
+      "query": "连续失败五次后触发alert_on_stuck",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-11",
+      "category": "code",
+      "query": "sync_orders_incremental用于推送订单",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "code-12",
+      "category": "code",
+      "query": "中断重启续跑无需人工对账",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "订单增量同步脚本说明.md",
+          "contentDigest": "9be744ac5f349c4d"
+        }
+      ]
+    },
+    {
+      "id": "semantic-01",
+      "category": "semantic",
+      "query": "住宿发票遗失按标准百分之八十报销",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-02",
+      "category": "semantic",
+      "query": "一线城市住宿费每晚不超过六百元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-03",
+      "category": "semantic",
+      "query": "餐补每天一百元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-04",
+      "category": "semantic",
+      "query": "高铁二等座无需事前审批",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-05",
+      "category": "semantic",
+      "query": "费用发生后三十天内提交报销",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-06",
+      "category": "semantic",
+      "query": "餐补当天往返减半",
+      "topK": 3,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-07",
+      "category": "semantic",
+      "query": "乘机需提前在差旅系统提交申请",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-08",
+      "category": "semantic",
+      "query": "住宿费凭发票实报实销",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-09",
+      "category": "semantic",
+      "query": "票据遗失声明直属主管签字确认",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-10",
+      "category": "semantic",
+      "query": "其他城市住宿费不超过四百五十元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-11",
+      "category": "semantic",
+      "query": "逾期提交需部门总监特批",
+      "topK": 5,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "semantic-12",
+      "category": "semantic",
+      "query": "餐补按出差自然日计算",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "员工差旅报销制度.md",
+          "contentDigest": "8859aae31aa0a6b4"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-25",
+      "category": "proper-noun",
+      "query": "X200交换机面向园区接入层设计",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X200交换机技术手册.md",
+          "contentDigest": "5c8073330e739ab7"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-26",
+      "category": "proper-noun",
+      "query": "X200堆叠为一台逻辑设备",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X200堆叠配置指南.md",
+          "contentDigest": "244f4315f5f5d460"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-27",
+      "category": "proper-noun",
+      "query": "X200固件升级支持Web页面在线升级",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "青云X200固件版本说明.md",
+          "contentDigest": "21efade00030ebd4"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-28",
+      "category": "proper-noun",
+      "query": "星链NAS四盘位最大原始容量96TB",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "星链NAS存储选型指南.md",
+          "contentDigest": "a6b1ac5dfe79c362"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-29",
+      "category": "proper-noun",
+      "query": "星链NAS与星轨存储无任何部署关系",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "星链NAS存储选型指南.md",
+          "contentDigest": "a6b1ac5dfe79c362"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-30",
+      "category": "proper-noun",
+      "query": "星链NAS快照最短间隔15分钟",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "星链NAS快照与备份策略.md",
+          "contentDigest": "37c4d36cf4be627e"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-31",
+      "category": "proper-noun",
+      "query": "星链NAS禁止热插拔非故障盘",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "星链NAS故障排查速查.md",
+          "contentDigest": "04fd9c98aac89404"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-32",
+      "category": "proper-noun",
+      "query": "白泽中心节点最低配置8核16G",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "白泽监控告警平台部署要求.md",
+          "contentDigest": "4a7c77c78b754005"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-33",
+      "category": "proper-noun",
+      "query": "白泽告警分级P1五分钟未确认自动升级",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "白泽告警规则配置指南.md",
+          "contentDigest": "68f4b198bb26dfd5"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-34",
+      "category": "proper-noun",
+      "query": "白泽内存使用率不把缓存计入已用",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "白泽指标采集口径说明.md",
+          "contentDigest": "992dc116922b8ecb"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-35",
+      "category": "proper-noun",
+      "query": "白泽指标保留周期默认90天",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "白泽指标采集口径说明.md",
+          "contentDigest": "992dc116922b8ecb"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-36",
+      "category": "proper-noun",
+      "query": "洛书建议接入量不超过每天500GB",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "洛书日志审计平台功能清单.md",
+          "contentDigest": "5bb105ef0fee7b75"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-37",
+      "category": "proper-noun",
+      "query": "洛书登录与权限变更类日志保留三年",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "洛书日志保留与合规策略.md",
+          "contentDigest": "5a046644e53129a5"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-38",
+      "category": "proper-noun",
+      "query": "洛书WORM目录任何账号不可删除",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "洛书日志保留与合规策略.md",
+          "contentDigest": "5a046644e53129a5"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-39",
+      "category": "proper-noun",
+      "query": "洛书检索结果按时间倒序",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "洛书检索语法速成.md",
+          "contentDigest": "b633567d1b3836c2"
+        }
+      ]
+    },
+    {
+      "id": "semantic-13",
+      "category": "semantic",
+      "query": "新一线城市住宿上限由四百五十元上调至五百元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "差旅住宿城市分级补充细则.md",
+          "contentDigest": "09759f1c79051a5d"
+        }
+      ]
+    },
+    {
+      "id": "semantic-14",
+      "category": "semantic",
+      "query": "接驳费单程上限八十元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "差旅交通接驳费用说明.md",
+          "contentDigest": "3e91172f7d7f7189"
+        }
+      ]
+    },
+    {
+      "id": "semantic-15",
+      "category": "semantic",
+      "query": "网约车适用于到达时间晚于二十二点",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "差旅交通接驳费用说明.md",
+          "contentDigest": "3e91172f7d7f7189"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-40",
+      "category": "proper-noun",
+      "query": "知识库不涵盖员工薪酬绩效评级",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "知识库内容边界声明.md",
+          "contentDigest": "9ead1775960dc5be"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-41",
+      "category": "proper-noun",
+      "query": "制度条款与最新发文冲突以OA最新发文为准",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "知识库内容边界声明.md",
+          "contentDigest": "9ead1775960dc5be"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-42",
+      "category": "proper-noun",
+      "query": "V1.x仅提供安全补丁",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台版本支持边界.md",
+          "contentDigest": "03d805d4de2c889a"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-43",
+      "category": "proper-noun",
+      "query": "数据库必须启用pgvector扩展",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台版本支持边界.md",
+          "contentDigest": "03d805d4de2c889a"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-44",
+      "category": "proper-noun",
+      "query": "天枢路由配置五秒内热加载生效",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "天枢API网关路由配置指南.md",
+          "contentDigest": "f50ee527e4572895"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-45",
+      "category": "proper-noun",
+      "query": "天枢限流触发返回429状态码",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "天枢API网关限流熔断策略.md",
+          "contentDigest": "457b1366d0992acf"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-46",
+      "category": "proper-noun",
+      "query": "天枢签名算法HMAC-SHA256时间戳容差五分钟",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "天枢API网关鉴权模式说明.md",
+          "contentDigest": "1a8b9925ce9490ac"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-47",
+      "category": "proper-noun",
+      "query": "云雀消息默认保留三天",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "云雀消息队列概念入门.md",
+          "contentDigest": "7a34c873e15c6f70"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-48",
+      "category": "proper-noun",
+      "query": "云雀分片有序相同分片键的消息落同一队列",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "云雀消息队列顺序性说明.md",
+          "contentDigest": "f14f0b5f378e393a"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-49",
+      "category": "proper-noun",
+      "query": "云雀积压告警阈值为一万条或滞后十分钟",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "云雀消息积压处理预案.md",
+          "contentDigest": "05d8d51f9802714f"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-50",
+      "category": "proper-noun",
+      "query": "玄武备库切换时间目标五分钟内",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "玄武备份系统架构说明.md",
+          "contentDigest": "9fc25359d6c5d8b7"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-51",
+      "category": "proper-noun",
+      "query": "玄武恢复演练隔离环境用完即销毁",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "玄武备份恢复演练规程.md",
+          "contentDigest": "159fb30e848f0816"
+        }
+      ]
+    },
+    {
+      "id": "proper-noun-52",
+      "category": "proper-noun",
+      "query": "玄武禁止直接删除主库归档文件",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "玄武备份常见问题排查.md",
+          "contentDigest": "a09ae2f23ab5cfed"
+        }
+      ]
+    },
+    {
+      "id": "semantic-16",
+      "category": "semantic",
+      "query": "单笔金额五千元以下走小额直购",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "采购流程管理细则.md",
+          "contentDigest": "37c5322275c4297f"
+        }
+      ]
+    },
+    {
+      "id": "semantic-17",
+      "category": "semantic",
+      "query": "信息安全红线共八条",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "信息安全红线制度.md",
+          "contentDigest": "8a07618f4d51c578"
+        }
+      ]
+    },
+    {
+      "id": "semantic-18",
+      "category": "semantic",
+      "query": "临时设备借用最长期限十四天",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "办公设备领用与归还办法.md",
+          "contentDigest": "f20ee1750305e6e6"
+        }
+      ]
+    },
+    {
+      "id": "semantic-19",
+      "category": "semantic",
+      "query": "固定制远程办公设备补贴每月一百五十元",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "远程办公管理办法.md",
+          "contentDigest": "04af0102350f9322"
+        }
+      ]
+    },
+    {
+      "id": "semantic-20",
+      "category": "semantic",
+      "query": "行动项禁止出现尽快择期模糊表述",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "会议纪要规范.md",
+          "contentDigest": "506dd952622917c3"
+        }
+      ]
+    }
   ]
 }

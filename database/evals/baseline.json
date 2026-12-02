@@ -1,12 +1,13 @@
 {
-  "version" : 1,
-  "comment" : "检索质量基线快照（V2.12.0 R1 T1.3）；按 pathMode 分层，仅显式更新",
-  "paths" : {
-    "vector" : {
-      "recordedAt" : "2026-12-01T11:48:22.4276893+08:00",
-      "totalCases" : 72,
-      "recallAt4" : 1.0,
-      "mrr" : 1.0
+  "version": 1,
+  "comment": "检索质量基线快照（V2.12.0 R1 T1.3）；按 pathMode 分层，仅显式更新",
+  "paths": {
+    "vector": {
+      "recordedAt": "2026-12-02T06:39:33",
+      "totalCases": 108,
+      "recallAt4": 0.9444,
+      "mrr": 0.9059,
+      "note": "V2.13.0 R2 结构性重录：语料 10→52 篇（含干扰文档）+ case 72→108，旧基线（72 条/10 篇）失效；新值 0.9444 低于旧值 1.0，更严格"
     }
   }
 }
