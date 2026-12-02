@@ -106,6 +106,14 @@ public class LangChain4jConfig {
         streamingCache.clear();
     }
 
+    /**
+     * V2.13.0 R1/T1：按模型 ID 前缀清理缓存（temperature 覆写实例随配置变更一并重建）。
+     */
+    public void clearFactoryCachesFor(String modelId) {
+        chatClientCache.keySet().removeIf(k -> k.equals(modelId) || k.startsWith(modelId + "_"));
+        streamingCache.keySet().removeIf(k -> k.equals(modelId) || k.startsWith(modelId + "_"));
+    }
+
 /**
      * 根据模型 ID 获取 ChatModel
      */
@@ -134,6 +142,41 @@ public class LangChain4jConfig {
      */
     public ChatModel getChatModel(String modelId, int maxTokens) {
         return chatClientCache.computeIfAbsent(modelId + "_max" + maxTokens, id -> createChatModel(modelId, maxTokens));
+    }
+
+    /**
+     * V2.13.0 R1/T1：根据模型 ID 获取带 temperature 覆写的 ChatModel（评测链路用）。
+     * 缓存键加 `_t` 后缀（与 _max 前例同模式），不影响同 ID 原温度实例；
+     * 配置变更时 clearFactoryCaches 一并清掉（键前缀同 modelId 开头，遍历清理）。
+     * @param modelId 模型 ID
+     * @param temperature 覆写温度（评测生成确定性用，如 0.0）
+     */
+    public ChatModel getChatModel(String modelId, double temperature) {
+        return chatClientCache.computeIfAbsent(modelId + "_t" + temperature,
+                id -> createChatModel(modelId, temperature));
+    }
+
+    /**
+     * 创建 ChatModel（带自定义 temperature 覆写，其余配置同源）
+     */
+    private ChatModel createChatModel(String modelId, double temperature) {
+        ModelConfig config = models.get(modelId);
+        if (config == null) {
+            throw new IllegalArgumentException("未知模型 ID: " + modelId);
+        }
+
+        return OpenAiChatModel.builder()
+                .baseUrl(config.getBaseUrl())
+                .apiKey(config.getApiKey())
+                .modelName(config.getModelName())
+                .temperature(temperature)
+                .timeout(Duration.ofSeconds(300))
+                .maxRetries(2)
+                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 1024)
+                .defaultRequestParameters(thinkingDisabledParams())
+                .logRequests(true)
+                .logResponses(true)
+                .build();
     }
 
     /**

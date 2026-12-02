@@ -35,6 +35,10 @@ public class LlmAnswerGenerator implements AnswerGenerator {
     @Value("${gewu.evals.answer-rag-top-k:4}")
     private int ragTopK;
 
+    /** V2.13.0 R1/T1：评测生成温度（确定性优先，默认 0；与对话链路 0.7 解耦） */
+    @Value("${gewu.evals.answer-temperature:0.0}")
+    private Double answerTemperature;
+
     @Override
     public String generate(String query) {
         String context;
@@ -50,8 +54,8 @@ public class LlmAnswerGenerator implements AnswerGenerator {
         String systemPrompt = "你是格物平台的评测回答器。请仅依据以下知识库资料回答用户问题，"
                 + "用事实性陈述完整覆盖问题涉及的要点，不要编造资料未提及的内容。"
                 + (context.isBlank() ? "" : "\n\n【知识库资料】\n" + context);
-        // userId 传 null：评测消耗不归属任何真实用户（管理端点显式触发，非对话链路）
-        AgentService.AgentResult result = agentService.chatSimple(query, systemPrompt, null, null);
+        // V2.13.0 R1/T1：评测生成走 temperature 覆写实例（确定性），对话链路模型实例零影响
+        AgentService.AgentResult result = agentService.chatSimple(query, systemPrompt, null, null, answerTemperature);
         return result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
     }
 

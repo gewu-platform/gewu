@@ -33,6 +33,12 @@ public class AnswerEvalReport {
     /** 门禁阈值（透出） */
     private double threshold;
 
+    /** V2.13.0 R1/T2：绝对水位阈值（meanPointRecall 最低要求，与相对降幅门禁双轨） */
+    private double absoluteFloor;
+
+    /** V2.13.0 R1/T2：绝对水位判定结果；null=写基线模式未判定 */
+    private Boolean absolutePassed;
+
     /** 分场景平均要点召回：category -> recall */
     private Map<String, Double> categoryStats;
 

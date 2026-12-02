@@ -58,6 +58,10 @@ public class AnswerEvalService {
     @Value("${gewu.evals.recall-drop-threshold:0.05}")
     private double recallDropThreshold = 0.05;
 
+    /** V2.13.0 R1/T2：绝对水位阈值（meanPointRecall 最低要求；0=关闭。无基线时也生效，消除"无基线=不判"漏洞） */
+    @Value("${gewu.evals.absolute-floor:0.7}")
+    private double absoluteFloor = 0.7;
+
     @Autowired
     public AnswerEvalService(AnswerGenerator answerGenerator) {
         this.answerGenerator = answerGenerator;
@@ -70,6 +74,13 @@ public class AnswerEvalService {
         this.answerCasesPathOverride = casesPathOverride == null ? "" : casesPathOverride;
         this.answerBaselinePathOverride = baselinePathOverride == null ? "" : baselinePathOverride;
         this.recallDropThreshold = threshold;
+    }
+
+    /** V2.13.0 R1/T2 测试入口：额外注入绝对水位阈值（0=关闭绝对水位门禁） */
+    public AnswerEvalService(AnswerGenerator answerGenerator, String casesPathOverride,
+                             String baselinePathOverride, double threshold, double absoluteFloor) {
+        this(answerGenerator, casesPathOverride, baselinePathOverride, threshold);
+        this.absoluteFloor = absoluteFloor;
     }
 
     /**
@@ -101,6 +112,7 @@ public class AnswerEvalService {
         report.setTotal(results.size());
         report.setMeanPointRecall(round4(meanRecall));
         report.setThreshold(recallDropThreshold);
+        report.setAbsoluteFloor(absoluteFloor);
         report.setCategoryStats(categoryStats(results));
         report.setResults(results);
 
@@ -112,13 +124,24 @@ public class AnswerEvalService {
         } else {
             report.setBaselineComparison(compare(store, results, meanRecall));
         }
+        // V2.13.0 R1/T2：绝对水位门禁双轨——写基线模式也判定（写基线不豁免绝对水位）
+        if (absoluteFloor > 0) {
+            report.setAbsolutePassed(meanRecall >= absoluteFloor);
+            if (!report.getAbsolutePassed()) {
+                log.warn("[evals][answer][GATE-FAIL] 绝对水位不达标：meanPointRecall={} < floor={}",
+                        round4(meanRecall), absoluteFloor);
+            }
+        }
         log.info("[evals][answer] 评测完成 mode={} total={} meanPointRecall={} elapsedMs={} updateBaseline={}",
                 answerGenerator.mode(), results.size(), round4(meanRecall), elapsed, updateBaseline);
         return report;
     }
 
-    /** 门禁是否通过（供端点/runner 判定退出码）；未跑门禁（写基线模式）返回 true */
+    /** 门禁是否通过（供端点/runner 判定退出码）；V2.13.0 双轨：相对基线与绝对水位任一不过即 fail */
     public boolean gatePassed(AnswerEvalReport report) {
+        if (report.getAbsolutePassed() != null && !report.getAbsolutePassed()) {
+            return false;
+        }
         EvalReport.BaselineComparison cmp = report.getBaselineComparison();
         return cmp == null || cmp.isPassed();
     }

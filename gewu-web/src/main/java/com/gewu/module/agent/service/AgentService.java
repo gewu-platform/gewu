@@ -167,6 +167,22 @@ public class AgentService implements SubAgentRunner {
     }
 
     /**
+     * V2.13.0 R1/T1：带 temperature 覆写的简易对话（评测生成确定性用）。
+     * 模型实例经 `_t` 后缀缓存键独立创建，对话链路模型实例零影响；
+     * temperature 为 null 时等价 {@link #chatSimple(String, String, String, Long)}。
+     */
+    public AgentResult chatSimple(String userMessage, String systemPrompt, String modelId, Long userId,
+                                  Double temperature) {
+        if (temperature == null) {
+            return chatSimple(userMessage, systemPrompt, modelId, userId);
+        }
+        String targetModel = resolveModel(modelId);
+        ChatModel model = langChain4jConfig.getChatModel(targetModel, temperature);
+        return executeLoop(targetModel, systemPrompt, userMessage, List.of(), 1, null, null, null, null,
+                userId, null, false, model);
+    }
+
+    /**
      * 智能对话（同步）：全量工具 + agent 调度能力（演示用，流式是主路径）
      */
     public AgentResult chatSmart(String userMessage, String systemPrompt, String modelId, Long userId) {
@@ -881,13 +897,26 @@ public class AgentService implements SubAgentRunner {
                                     List<ToolSpecification> specs, int maxIterations,
                                     String agentId, String sessionId, Boolean agentRequireApproval,
                                     String approvalPolicy, Long userId, String runId, boolean unattended) {
+        return executeLoop(modelId, systemPrompt, userMessage, specs, maxIterations,
+                agentId, sessionId, agentRequireApproval, approvalPolicy, userId, runId, unattended, null);
+    }
+
+    /**
+     * V2.13.0 R1/T1：带模型实例覆写的执行循环——modelOverride 非 null 时直接使用
+     * （评测链路 temperature 覆写实例），null 时按 modelId 从缓存池取（既有行为零改变）。
+     */
+    private AgentResult executeLoop(String modelId, String systemPrompt, String userMessage,
+                                    List<ToolSpecification> specs, int maxIterations,
+                                    String agentId, String sessionId, Boolean agentRequireApproval,
+                                    String approvalPolicy, Long userId, String runId, boolean unattended,
+                                    ChatModel modelOverride) {
         List<ChatMessage> messages = new ArrayList<>();
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             messages.add(SystemMessage.from(systemPrompt));
         }
         messages.add(UserMessage.from(userMessage));
 
-        ChatModel model = langChain4jConfig.getChatModel(modelId);
+        ChatModel model = modelOverride != null ? modelOverride : langChain4jConfig.getChatModel(modelId);
         List<AgentIteration> iterations = new ArrayList<>();
         List<String> toolsUsed = new ArrayList<>();
         AtomicInteger toolCallCounter = new AtomicInteger(0);
