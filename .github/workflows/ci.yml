@@ -42,6 +42,11 @@ jobs:
       # V2.13.0 收尾 #1：检索评测门禁（bm25-only 层）——test-profile runner 直插语料，
       # pgvector service 容器保证扩展确定性可用（V2.13.0 收口修正：预装 PG 无 pgvector）；
       # 无基线（首跑）不判失败；runner fail-closed：环境不满足时直接失败不静默通过
+      # CI 的 pgvector service 是空库；schema 真相源在 init.sql（Flyway baseline=1 只管 V2+ 增量）
+      # run 145 失败根因：空库无表 → 测试上下文启动即失败。先灌 21 张表 + vector 扩展。
+      - name: Init eval database schema
+        run: psql postgresql://gewu:gewu@127.0.0.1:5432/gewu -f database/gewu-init.sql
+
       - name: Retrieval eval gate
         run: |
           GEWU_EVALS_ENABLED=true SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/gewu \
