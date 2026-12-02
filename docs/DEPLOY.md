@@ -586,6 +586,7 @@ Successfully applied 1 migration to schema "public", now at version v3
 | `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | BM25 路 AND 命中不足 topK 时以 OR 重查补足（AND 命中排前，按 chunkId 去重）；`false` 回到 V2.12.1 纯 AND 行为（V2.12.2 C2/R1） |
 | `GEWU_EVALS_ANSWER_TEMPERATURE` | `0.0` | 评测生成温度（V2.13.0 R1：确定性优先，与对话链路 0.7 解耦；经 `_t` 后缀缓存键独立建模型实例，对话链路零影响） |
 | `GEWU_EVALS_ABSOLUTE_FLOOR` | `0.7` | 回答门禁绝对水位：meanPointRecall 低于该值判失败（无基线时也生效，写基线模式同样判定）；`0`=关闭（V2.13.0 R1） |
+| `GEWU_EVALS_JUDGE_ENABLED` | `true` | LLM-as-judge 双指标评审（faithfulness 忠实度 / relevance 答切题度，逐条额外一次 LLM 调用，temperature 0）；`false` 关闭，报告字段留空（V2.13.0 R3） |
 | `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | （同上表，已在 V2.12.2 节列出） |
 
 打包纪律（详见 FAQ Q12）：模式 B 本地打包进镜像前**先 clean**（`mvn clean package` 或手动删 target），

@@ -39,6 +39,18 @@ public class AnswerEvalReport {
     /** V2.13.0 R1/T2：绝对水位判定结果；null=写基线模式未判定 */
     private Boolean absolutePassed;
 
+    /** V2.13.0 R3：评审模式标注（llm-judge / 未启用时为 null） */
+    private String judgeMode;
+
+    /** V2.13.0 R3：全集平均忠实度（0-1）；null=评审降级未产出任何有效分 */
+    private Double meanFaithfulness;
+
+    /** V2.13.0 R3：全集平均答切题度（0-1）；null=评审降级未产出任何有效分 */
+    private Double meanRelevance;
+
+    /** V2.13.0 R3：评审降级条数（解析失败/调用异常/语境不可得；降级不影响门禁） */
+    private int judgeDegradedCount;
+
     /** 分场景平均要点召回：category -> recall */
     private Map<String, Double> categoryStats;
 

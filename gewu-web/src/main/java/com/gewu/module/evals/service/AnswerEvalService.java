@@ -48,6 +48,10 @@ public class AnswerEvalService {
     private final AnswerGenerator answerGenerator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /** V2.13.0 R3：LLM-as-judge（条件 Bean，开关关闭或单测手动构造时为 null → 评审跳过） */
+    @Autowired(required = false)
+    private LlmJudgeService judgeService;
+
     @Value("${gewu.evals.answer-cases-path:}")
     private String answerCasesPathOverride = "";
 
@@ -116,6 +120,25 @@ public class AnswerEvalService {
         report.setCategoryStats(categoryStats(results));
         report.setResults(results);
 
+        // V2.13.0 R3：judge 聚合（仅统计有效分；全降级时字段留 null + 降级计数透出）
+        if (judgeService != null) {
+            report.setJudgeMode(judgeService.mode());
+            List<Double> faith = results.stream().map(AnswerCaseResult::getFaithfulness)
+                    .filter(java.util.Objects::nonNull).toList();
+            List<Double> rel = results.stream().map(AnswerCaseResult::getRelevance)
+                    .filter(java.util.Objects::nonNull).toList();
+            report.setMeanFaithfulness(faith.isEmpty() ? null
+                    : round4(faith.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)));
+            report.setMeanRelevance(rel.isEmpty() ? null
+                    : round4(rel.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)));
+            report.setJudgeDegradedCount((int) results.stream()
+                    .filter(r -> r.getFaithfulness() == null || r.getRelevance() == null).count());
+            if (report.getJudgeDegradedCount() > 0) {
+                log.warn("[evals][answer] judge 降级 {}/{} 条（解析失败/调用异常/语境不可得），不影响门禁",
+                        report.getJudgeDegradedCount(), results.size());
+            }
+        }
+
         BaselineStore store = new BaselineStore(resolveBaselineFile());
         if (updateBaseline) {
             store.update(BASELINE_LAYER_ANSWER, results.size(), meanRecall, 0.0);
@@ -181,6 +204,13 @@ public class AnswerEvalService {
         result.setMissedPoints(missed);
         result.setAnswerPreview(answer == null ? null
                 : (answer.length() > 200 ? answer.substring(0, 200) + "…" : answer));
+        // V2.13.0 R3：LLM-as-judge 双指标（降级/未启用时字段留 null，不影响门禁）
+        if (judgeService != null && answer != null && !answer.isBlank()) {
+            judgeService.faithfulness(goldenCase.getQuery(), answer)
+                    .ifPresent(v -> result.setFaithfulness(round4(v)));
+            judgeService.relevance(goldenCase.getQuery(), answer)
+                    .ifPresent(v -> result.setRelevance(round4(v)));
+        }
         return result;
     }
 

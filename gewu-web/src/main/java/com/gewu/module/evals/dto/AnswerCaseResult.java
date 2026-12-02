@@ -30,4 +30,10 @@ public class AnswerCaseResult {
 
     /** 本次回答摘要（截断，排查用；不落基线） */
     private String answerPreview;
+
+    /** V2.13.0 R3：LLM-as-judge 忠实度（0-1）；null=评审降级/未启用 */
+    private Double faithfulness;
+
+    /** V2.13.0 R3：LLM-as-judge 答切题度（0-1）；null=评审降级/未启用 */
+    private Double relevance;
 }
