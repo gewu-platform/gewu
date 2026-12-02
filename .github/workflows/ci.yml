@@ -51,7 +51,7 @@ jobs:
         run: |
           GEWU_EVALS_ENABLED=true SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/gewu \
             SPRING_DATASOURCE_USERNAME=gewu SPRING_DATASOURCE_PASSWORD=gewu \
-            mvn -B -o test -Dtest=RetrievalEvalGateTest -Dsurefire.failIfNoSpecifiedTests=false
+            mvn -B test -Dtest=RetrievalEvalGateTest -Dsurefire.failIfNoSpecifiedTests=false
 
       # 依赖漏洞扫描：报告型，不阻断（D5 决策口径：先看见再收紧）
       # continue-on-error 保证报告仍产出并上传；failOnCVSS 仅在报告内容里体现
