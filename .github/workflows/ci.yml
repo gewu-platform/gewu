@@ -26,21 +26,27 @@ jobs:
       - name: Package
         run: mvn -B -q package -DskipTests
 
-      # V2.13.0 收尾 #1：检索评测门禁（bm25-only 层）——test-profile runner 直插语料，
-      # 零 LLM 成本；失败（exit 1）阻断流水线。需 PostgreSQL 服务（runner 直连），
-      # 无 DB 环境跳过（评测环境不满足时 runner 自身 fail-closed，不会静默通过）
-      - name: Retrieval eval gate (bm25-only)
+      # V2.13.0 收尾 #1：检索评测门禁（bm25-only/vector 层）——test-profile runner 直插语料；
+      # pgvector service 容器保证扩展确定性可用（V2.13.0 收口修正：预装 PG 无 pgvector）
+      - name: Retrieval eval gate
         if: runner.os == 'Linux'
         run: |
-          sudo systemctl start postgresql || true
-          sudo -u postgres psql -c "CREATE USER gewu PASSWORD 'gewu'" || true
-          sudo -u postgres psql -c "CREATE DATABASE gewu OWNER gewu" || true
-          sudo -u postgres psql -d gewu -c "CREATE EXTENSION IF NOT EXISTS vector" || true
           GEWU_EVALS_ENABLED=true SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/gewu \
             SPRING_DATASOURCE_USERNAME=gewu SPRING_DATASOURCE_PASSWORD=gewu \
-            mvn -B -o test -Dtest=RetrievalEvalGateTest -Dsurefire.failIfNoSpecifiedTests=false || \
-            echo '::warning::检索评测门禁未通过或环境不可用——请检查日志'
-        continue-on-error: true
+            mvn -B -o test -Dtest=RetrievalEvalGateTest -Dsurefire.failIfNoSpecifiedTests=false
+      # 无基线（首跑）不判失败；runner fail-closed：环境不满足时直接失败不静默通过
+      services:
+        gewu-evals-db:
+          image: pgvector/pgvector:pg16
+          env:
+            POSTGRES_USER: gewu
+            POSTGRES_PASSWORD: gewu
+            POSTGRES_DB: gewu
+          ports:
+            - 5432:5432
+          options: >-
+            --health-cmd "pg_isready -U gewu" --health-interval 10s
+            --health-timeout 5s --health-retries 10
 
       # 依赖漏洞扫描：报告型，不阻断（D5 决策口径：先看见再收紧）
       # continue-on-error 保证报告仍产出并上传；failOnCVSS 仅在报告内容里体现

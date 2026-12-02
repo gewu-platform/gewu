@@ -1,0 +1,11 @@
+{
+  "paths": {
+    "answer": {
+      "recordedAt": "2026-12-02T16:37:02+08:00",
+      "totalCases": 52,
+      "recallAt4": 0.9679,
+      "mrr": 0,
+      "note": "V2.13.0 R3 收口补录：NewAPI glm-5.3-flash × judge 双指标全量跑批（52 case × 3 调用零异常），meanPointRecall 0.9679 与火山批次一致；绝对水位 0.7 通过"
+    }
+  }
+}
