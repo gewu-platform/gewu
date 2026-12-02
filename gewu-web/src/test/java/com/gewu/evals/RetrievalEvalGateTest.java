@@ -226,8 +226,10 @@ class RetrievalEvalGateTest {
                     chunk.setDimension(vec.length);
                     chunk.setEmbedding(toVectorLiteral(vec));
                 } catch (Exception e) {
-                    throw new IllegalStateException("语料嵌入失败（embedding 列 NOT NULL，无法降级插入）: "
-                            + e.getMessage(), e);
+                    // V2.13.0 收尾 #1：V13 后 embedding 列可空——CI/无嵌入环境降级 bm25-only 入库，
+                    // 与 KnowledgeIndexingService 降级语义对齐（检索走 bm25 层，报告分层标注）
+                    System.out.println("[EVALS-BOOTSTRAP] embedding 失败，bm25-only 降级: " + fileName
+                            + "（" + e.getMessage() + "）");
                 }
                 chunkMapper.insertChunk(chunk);
                 System.out.println("[EVALS-BOOTSTRAP] 已索引 " + fileName + " docId=" + doc.getId()

@@ -54,9 +54,26 @@ public class LlmAnswerGenerator implements AnswerGenerator {
         String systemPrompt = "你是格物平台的评测回答器。请仅依据以下知识库资料回答用户问题，"
                 + "用事实性陈述完整覆盖问题涉及的要点，不要编造资料未提及的内容。"
                 + (context.isBlank() ? "" : "\n\n【知识库资料】\n" + context);
+        long t0 = System.currentTimeMillis();
         // V2.13.0 R1/T1：评测生成走 temperature 覆写实例（确定性），对话链路模型实例零影响
         AgentService.AgentResult result = agentService.chatSimple(query, systemPrompt, null, null, answerTemperature);
-        return result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
+        long latency = System.currentTimeMillis() - t0;
+        String answer = result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
+        // V2.13.0 收尾 #8：token/延迟由 generateWithMetrics 透出，generate 保留旧签名兼容
+        lastMetrics = new GenerationMetrics(answer,
+                result == null ? null : result.getPromptTokens(),
+                result == null ? null : result.getCompletionTokens(), latency);
+        return answer;
+    }
+
+    /** 最近一次生成的指标（#8：generate 单参入口的透出通道，线程安全由评测串行调用保证） */
+    private volatile GenerationMetrics lastMetrics;
+
+    @Override
+    public GenerationMetrics generateWithMetrics(String query) {
+        generate(query);
+        GenerationMetrics m = lastMetrics;
+        return m != null ? m : new GenerationMetrics("", null, null, 0L);
     }
 
     @Override

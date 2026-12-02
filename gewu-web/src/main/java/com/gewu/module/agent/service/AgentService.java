@@ -968,6 +968,8 @@ public class AgentService implements SubAgentRunner {
                         .iterationCount(i + 1)
                         .toolsUsed(toolsUsed)
                         .modelId(modelId)
+                        .promptTokens(totalInputTokens.get())
+                        .completionTokens(totalOutputTokens.get())
                         .build();
             }
 
@@ -1128,6 +1130,9 @@ public class AgentService implements SubAgentRunner {
         private int iterationCount;
         private List<String> toolsUsed;
         private String modelId;
+        /** V2.13.0 收尾 #8：本轮输入/输出 token（评测成本透出用；非对话链路可能为 null） */
+        private Integer promptTokens;
+        private Integer completionTokens;
     }
 
     @lombok.Data

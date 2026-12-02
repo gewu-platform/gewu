@@ -20,6 +20,9 @@ public class AnswerGoldenCase {
     /** 场景类别：proper-noun / model / code / semantic（与检索评测同源） */
     private String category;
 
+    /** V2.13.0 收尾 #5：语义能力覆盖 ID（rag.grounding / refusal.boundary / robustness.distractor）；空=沿用 category */
+    private String capability;
+
     /** 提问 query */
     private String query;
 

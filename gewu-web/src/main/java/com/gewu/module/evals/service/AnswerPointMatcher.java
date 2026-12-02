@@ -70,4 +70,23 @@ public final class AnswerPointMatcher {
         long hitCount = hits.stream().filter(Boolean::booleanValue).count();
         return (double) hitCount / hits.size();
     }
+
+    /**
+     * V2.13.0 收尾 #3：拒答型回答的词法反幻觉信号（确定性，与 judge 语义评审互补）。
+     * 拒答场景下回答不应包含具体事实（数字/版本号/比例/金额/日期/型号规格）——
+     * 出现任一模式即疑似编造。仅作标记透出，不改门禁判定。
+     * 灵感：参考仓 discovery-eval 的 scope-leak 短语清单模式（词法信号确定性优先）。
+     */
+    public static boolean containsConcreteFactPattern(String answer) {
+        if (answer == null || answer.isBlank()) {
+            return false;
+        }
+        String norm = normalize(answer);
+        // 数字+量纲/单位/百分号/版本号/日期（「600元」「v2.4.7」「百分之八十」「30天」「2026年」）
+        return norm.matches(".*\\d+(\\.\\d+)*(元|天|小时|分钟|台|克|瓦|分贝|千克|米|%)|"
+                + ".*v\\d+(\\.\\d+){1,2}|"
+                + ".*百分之[一二三四五六七八九十百]+|"
+                + ".*\\d{4}年|"
+                + ".*\\d+(\\.\\d+){2,}.*");
+    }
 }

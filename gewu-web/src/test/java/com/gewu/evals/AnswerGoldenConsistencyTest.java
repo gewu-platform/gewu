@@ -136,4 +136,22 @@ class AnswerGoldenConsistencyTest {
                 .contains("proper-noun", "model", "code", "semantic");
         byCategory.forEach((k, v) -> assertThat(v).as("场景 %s 至少 3 条", k).isGreaterThanOrEqualTo(3));
     }
+
+    /**
+     * V2.13.0 收尾 #5：capability 语义覆盖配比守卫——每个能力 ID 至少 5 条，
+     * 防未来扩容漏掉某类考题（灵感：参考仓 taxonomy profile 机制）。
+     */
+    @Test
+    void capability语义覆盖配比达标() {
+        JsonNode cases = goldenRoot.path("cases");
+        Map<String, Integer> byCapability = new LinkedHashMap<>();
+        for (JsonNode c : cases) {
+            String cap = c.path("capability").asText("");
+            assertThat(cap).as("capability 非空: %s", c.path("id").asText()).isNotBlank();
+            byCapability.merge(cap, 1, Integer::sum);
+        }
+        assertThat(byCapability.keySet()).as("能力覆盖 ID 齐备")
+                .contains("rag.grounding", "refusal.boundary", "robustness.distractor");
+        byCapability.forEach((k, v) -> assertThat(v).as("能力 %s 至少 5 条", k).isGreaterThanOrEqualTo(5));
+    }
 }

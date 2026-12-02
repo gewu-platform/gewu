@@ -28,6 +28,13 @@ public class EvalsController {
 
     private final RetrievalEvalService retrievalEvalService;
     private final com.gewu.module.evals.service.AnswerEvalService answerEvalService;
+    /** V2.13.0 收尾 #7：模型对比依赖（Optional 注入风格沿用 AnswerEvalService 的 judge 可空语义） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.agent.service.AgentService agentService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.knowledge.service.KnowledgeBaseService knowledgeBaseService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.evals.service.LlmJudgeService judgeService;
 
     @PostMapping("/run")
     public R<EvalReport> run(@RequestParam(defaultValue = "false") boolean updateBaseline) {
@@ -64,6 +71,25 @@ public class EvalsController {
         } catch (Exception e) {
             log.error("[evals] 回答质量评测执行失败", e);
             return R.error("回答质量评测执行失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * V2.13.0 收尾 #7：模型 A/B 对比（仅 ROLE_ADMIN）。同黄金集双模型各生成一次
+     * （temperature 0），要点召回对比 + LLM judge pairwise 择优，输出胜率与逐 case 明细。
+     * 注意：双模型全量生成，成本 ≈ 2 × run-answer；judge 降级时 preference 记 TIE。
+     */
+    @PostMapping("/compare-models")
+    public R<com.gewu.module.evals.dto.ModelCompareReport> compareModels(
+            @RequestParam String modelA,
+            @RequestParam String modelB) {
+        try {
+            var report = answerEvalService.compareModels(modelA, modelB,
+                    agentService, knowledgeBaseService, judgeService);
+            return R.success("模型对比完成", report);
+        } catch (Exception e) {
+            log.error("[evals] 模型对比执行失败", e);
+            return R.error("模型对比执行失败: " + e.getMessage());
         }
     }
 }

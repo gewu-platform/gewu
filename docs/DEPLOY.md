@@ -587,6 +587,9 @@ Successfully applied 1 migration to schema "public", now at version v3
 | `GEWU_EVALS_ANSWER_TEMPERATURE` | `0.0` | 评测生成温度（V2.13.0 R1：确定性优先，与对话链路 0.7 解耦；经 `_t` 后缀缓存键独立建模型实例，对话链路零影响） |
 | `GEWU_EVALS_ABSOLUTE_FLOOR` | `0.7` | 回答门禁绝对水位：meanPointRecall 低于该值判失败（无基线时也生效，写基线模式同样判定）；`0`=关闭（V2.13.0 R1） |
 | `GEWU_EVALS_JUDGE_ENABLED` | `true` | LLM-as-judge 双指标评审（faithfulness 忠实度 / relevance 答切题度，逐条额外一次 LLM 调用，temperature 0）；`false` 关闭，报告字段留空（V2.13.0 R3） |
+| `GEWU_EVALS_JUDGE_MODEL` | 空（激活模型） | judge 独立模型 ID：置非空时评审与生成解耦，消除自我偏好偏差（如生成用火山、评审用 NewAPI 另一路）（收尾 #2） |
+| `GEWU_EVALS_JUDGE_RECHECK_BELOW` | `0.8` | judge 低分复评阈值：低于该分自动复评 2 次取中位数，极差 >0.3 记「评审不稳定」告警；`0`=关闭（收尾 #4） |
+| `GEWU_EVALS_ANSWER_RUNS` | `1` | 多跑方差：每条 case 生成 N 次报告透出 runRecalls 序列与 recallStdDev；>1 时 token 成本线性增加（收尾 #6） |
 | `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | （同上表，已在 V2.12.2 节列出） |
 
 打包纪律（详见 FAQ Q12）：模式 B 本地打包进镜像前**先 clean**（`mvn clean package` 或手动删 target），

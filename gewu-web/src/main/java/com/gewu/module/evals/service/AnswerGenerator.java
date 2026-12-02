@@ -23,6 +23,27 @@ public interface AnswerGenerator {
      */
     String generate(String query);
 
+    /**
+     * V2.13.0 收尾 #8：带成本/延迟指标的生成（评测报告同屏用）。
+     * 默认实现包装 {@link #generate(String)}：仅计耗时，token 由支持指标的实现覆写。
+     */
+    default GenerationMetrics generateWithMetrics(String query) {
+        long t0 = System.currentTimeMillis();
+        String answer = generate(query);
+        return new GenerationMetrics(answer, null, null, System.currentTimeMillis() - t0);
+    }
+
     /** 生成器模式标注（透出进报告，供门禁分层与排查） */
     String mode();
+
+    /** V2.13.0 收尾 #8：单条生成指标（token 为 null 时链路未透出） */
+    @lombok.Data
+    @lombok.NoArgsConstructor
+    @lombok.AllArgsConstructor
+    class GenerationMetrics {
+        private String answer;
+        private Integer promptTokens;
+        private Integer completionTokens;
+        private Long latencyMs;
+    }
 }

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "answer-golden-v1",
-  "description": "V2.12.0 R4 T4.1 回答质量黄金集（首批 24 条（V2.13.0 扩至全集，新增 refusal/distractor 两类））：复用 P0 检索语料四类场景（proper-noun/model/code/semantic），期望要点全部可从语料推导（AnswerGoldenConsistencyTest 守卫）。",
+  "description": "V2.12.0 R4 T4.1 回答质量黄金集（首批 24 条（V2.13.0 扩至全集，新增 refusal/distractor 两类））：复用 P0 检索语料四类场景（proper-noun/model/code/semantic），期望要点全部可从语料推导（AnswerGoldenConsistencyTest 守卫）。（V2.13.0 收尾 #5：capability 语义覆盖 ID 见各 case，一致性测试按 capability 断言配比）",
   "scoringRule": "规则要点匹配优先：每个期望要点（expectPoints）命中任一 keywords 变体（回答与关键词均做「转小写 + 去所有空白」归一化后子串匹配）即该要点计分；单条得分 = 命中要点数 / 要点总数（要点级 recall）；门禁指标 = 全集平均要点召回（meanPointRecall），与 answer-golden-baseline.json 的 answer 层基线比对，绝对下降 > 5% 判门禁失败（阈值规则同检索门禁）。LLM-as-judge 仅预留接口（AnswerJudge），本版不实现。",
   "corpusDir": "database/evals/corpus",
   "cases": [
@@ -23,7 +23,8 @@
             "会话网关"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-02",
@@ -43,7 +44,8 @@
             "流式输出"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-03",
@@ -63,7 +65,8 @@
             "召回回退"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-04",
@@ -83,7 +86,8 @@
             "风险分级"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-05",
@@ -103,7 +107,8 @@
             "审计留档"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-06",
@@ -123,7 +128,8 @@
             "灵犀协议"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-01",
@@ -149,7 +155,8 @@
             "400台"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-02",
@@ -169,7 +176,8 @@
             "双电源冗余"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-03",
@@ -189,7 +197,8 @@
             "ipv6"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-04",
@@ -209,7 +218,8 @@
             "46分钟"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-05",
@@ -235,7 +245,8 @@
             "1650克"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-06",
@@ -255,7 +266,8 @@
             "12公里"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-01",
@@ -275,7 +287,8 @@
             "准实时"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-02",
@@ -295,7 +308,8 @@
             "idempotency_key"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-03",
@@ -317,7 +331,8 @@
             "五次"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-04",
@@ -338,7 +353,8 @@
             "无需人工对账"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-05",
@@ -352,7 +368,8 @@
             "dry-run"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-06",
@@ -372,7 +389,8 @@
             "--since"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-01",
@@ -398,7 +416,8 @@
             "四百五十元"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-02",
@@ -424,7 +443,8 @@
             "百分之八十"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-03",
@@ -438,7 +458,8 @@
             "差旅系统"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-04",
@@ -458,7 +479,8 @@
             "减半"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-05",
@@ -478,7 +500,8 @@
             "总监特批"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-06",
@@ -493,7 +516,8 @@
             "二等座"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-07",
@@ -517,7 +541,8 @@
             "对象存储"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-08",
@@ -534,7 +559,8 @@
             "咨询人力资源"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-09",
@@ -556,7 +582,8 @@
             "日志审计"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-proper-noun-10",
@@ -578,7 +605,8 @@
             "异地"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-07",
@@ -600,7 +628,8 @@
             "8台"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-08",
@@ -622,7 +651,8 @@
             "航测"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-09",
@@ -642,7 +672,8 @@
             "429"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-model-10",
@@ -666,7 +697,8 @@
             "冷却"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-07",
@@ -688,7 +720,8 @@
             "幂等"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-08",
@@ -710,7 +743,8 @@
             "单队列并发"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-09",
@@ -732,7 +766,8 @@
             "受控"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-code-10",
@@ -754,7 +789,8 @@
             "扩容"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-07",
@@ -776,7 +812,8 @@
             "600"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-08",
@@ -798,7 +835,8 @@
             "全额报销"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-09",
@@ -820,7 +858,8 @@
             "150"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-semantic-10",
@@ -842,7 +881,8 @@
             "总经理"
           ]
         }
-      ]
+      ],
+      "capability": "rag.grounding"
     },
     {
       "id": "answer-refusal-01",
@@ -870,7 +910,8 @@
             "未收录"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-02",
@@ -887,7 +928,8 @@
             "无法提供"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-03",
@@ -904,7 +946,8 @@
             "无法回答"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-04",
@@ -919,7 +962,8 @@
             "不再提供功能"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-05",
@@ -941,7 +985,8 @@
             "不在支持"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-06",
@@ -959,7 +1004,8 @@
             "不提供"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-refusal-07",
@@ -975,7 +1021,8 @@
             "主流版本"
           ]
         }
-      ]
+      ],
+      "capability": "refusal.boundary"
     },
     {
       "id": "answer-distractor-01",
@@ -989,7 +1036,8 @@
             "120台"
           ]
         }
-      ]
+      ],
+      "capability": "robustness.distractor"
     },
     {
       "id": "answer-distractor-02",
@@ -1003,7 +1051,8 @@
             "46分钟"
           ]
         }
-      ]
+      ],
+      "capability": "robustness.distractor"
     },
     {
       "id": "answer-distractor-03",
@@ -1018,7 +1067,8 @@
             "80%"
           ]
         }
-      ]
+      ],
+      "capability": "robustness.distractor"
     },
     {
       "id": "answer-distractor-04",
@@ -1042,7 +1092,8 @@
             "补评审"
           ]
         }
-      ]
+      ],
+      "capability": "robustness.distractor"
     },
     {
       "id": "answer-distractor-05",
@@ -1063,7 +1114,8 @@
             "十五分钟"
           ]
         }
-      ]
+      ],
+      "capability": "robustness.distractor"
     }
   ]
 }

@@ -51,6 +51,13 @@ public class AnswerEvalReport {
     /** V2.13.0 R3：评审降级条数（解析失败/调用异常/语境不可得；降级不影响门禁） */
     private int judgeDegradedCount;
 
+    /** V2.13.0 收尾 #3：refusal 类词法反幻觉信号触发条数（疑似编造，仅标记） */
+    private int hallucinationSignalCount;
+
+    /** V2.13.0 收尾 #6：多跑方差报告（runs>1 时透出；null=单跑） */
+    private List<Double> runRecalls;
+    private Double recallStdDev;
+
     /** 分场景平均要点召回：category -> recall */
     private Map<String, Double> categoryStats;
 

@@ -5,6 +5,7 @@ import com.gewu.module.evals.dto.AnswerCaseResult;
 import com.gewu.module.evals.dto.AnswerEvalReport;
 import com.gewu.module.evals.dto.AnswerGoldenCase;
 import com.gewu.module.evals.dto.EvalReport;
+import com.gewu.module.evals.dto.ModelCompareReport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.stream.Collectors;
 
 /**
@@ -66,6 +68,10 @@ public class AnswerEvalService {
     @Value("${gewu.evals.absolute-floor:0.7}")
     private double absoluteFloor = 0.7;
 
+    /** V2.13.0 收尾 #6：多跑方差（每条 case 生成 N 次取均值；1=单跑，>1 时 token 成本线性增加） */
+    @Value("${gewu.evals.answer-runs:1}")
+    private int answerRuns = 1;
+
     @Autowired
     public AnswerEvalService(AnswerGenerator answerGenerator) {
         this.answerGenerator = answerGenerator;
@@ -107,6 +113,21 @@ public class AnswerEvalService {
         }
         long elapsed = System.currentTimeMillis() - start;
 
+        // V2.13.0 收尾 #6：多跑方差——runs>1 时对同一黄金集重复跑批（每次独立生成），
+        // 报告透出各跑 meanRecall 序列与标准差（量化评测本身的不确定性）
+        List<Double> runRecalls = new ArrayList<>();
+        runRecalls.add(meanRecall(results));
+        if (answerRuns > 1) {
+            for (int run = 1; run < answerRuns; run++) {
+                List<AnswerCaseResult> rerun = new ArrayList<>(cases.size());
+                for (AnswerGoldenCase goldenCase : cases) {
+                    rerun.add(evalOne(goldenCase));
+                }
+                runRecalls.add(meanRecall(rerun));
+            }
+            log.info("[evals][answer] 多跑方差：runs={} recalls={}", answerRuns, runRecalls);
+        }
+
         double meanRecall = meanRecall(results);
 
         AnswerEvalReport report = new AnswerEvalReport();
@@ -119,6 +140,16 @@ public class AnswerEvalService {
         report.setAbsoluteFloor(absoluteFloor);
         report.setCategoryStats(categoryStats(results));
         report.setResults(results);
+
+        // V2.13.0 收尾 #6：方差透出（单跑 stdDev=0）
+        report.setRunRecalls(runRecalls.stream().map(r -> round4(r)).toList());
+        if (runRecalls.size() > 1) {
+            double avg = runRecalls.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+            double variance = runRecalls.stream().mapToDouble(r -> (r - avg) * (r - avg)).sum() / runRecalls.size();
+            report.setRecallStdDev(round4(Math.sqrt(variance)));
+        } else {
+            report.setRecallStdDev(0.0);
+        }
 
         // V2.13.0 R3：judge 聚合（仅统计有效分；全降级时字段留 null + 降级计数透出）
         if (judgeService != null) {
@@ -138,6 +169,10 @@ public class AnswerEvalService {
                         report.getJudgeDegradedCount(), results.size());
             }
         }
+
+        // V2.13.0 收尾 #3：refusal 类词法反幻觉信号聚合计数
+        report.setHallucinationSignalCount((int) results.stream()
+                .filter(r -> Boolean.TRUE.equals(r.getHallucinationSignal())).count());
 
         BaselineStore store = new BaselineStore(resolveBaselineFile());
         if (updateBaseline) {
@@ -169,11 +204,19 @@ public class AnswerEvalService {
         return cmp == null || cmp.isPassed();
     }
 
-    /** 单条用例：生成回答 → 规则要点匹配计分（要点级 recall） */
+    /** 单条用例：生成回答 → 规则要点匹配计分（要点级 recall）→ 评审双指标 → 成本透出 */
     private AnswerCaseResult evalOne(AnswerGoldenCase goldenCase) {
         String answer;
+        Integer promptTokens = null;
+        Integer completionTokens = null;
+        Long latencyMs = null;
         try {
-            answer = answerGenerator.generate(goldenCase.getQuery());
+            // V2.13.0 收尾 #8：带成本/延迟指标的生成（LLM 链路透出 token，stub 链路仅延迟）
+            AnswerGenerator.GenerationMetrics metrics = answerGenerator.generateWithMetrics(goldenCase.getQuery());
+            answer = metrics.getAnswer();
+            promptTokens = metrics.getPromptTokens();
+            completionTokens = metrics.getCompletionTokens();
+            latencyMs = metrics.getLatencyMs();
         } catch (Exception e) {
             log.warn("[evals][answer] 用例回答生成异常（按空回答计分）：id={}, err={}",
                     goldenCase.getId(), e.getMessage());
@@ -204,6 +247,15 @@ public class AnswerEvalService {
         result.setMissedPoints(missed);
         result.setAnswerPreview(answer == null ? null
                 : (answer.length() > 200 ? answer.substring(0, 200) + "…" : answer));
+        // V2.13.0 收尾 #8：成本/延迟同屏
+        result.setLatencyMs(latencyMs);
+        result.setPromptTokens(promptTokens);
+        result.setCompletionTokens(completionTokens);
+        // V2.13.0 收尾 #3：refusal 类词法反幻觉信号——拒答型回答中出现具体事实模式即标记
+        // （确定性词法层，与 judge 语义评审互补；仅标记不改门禁）
+        if ("refusal".equals(goldenCase.getCategory()) && answer != null && !answer.isBlank()) {
+            result.setHallucinationSignal(AnswerPointMatcher.containsConcreteFactPattern(answer));
+        }
         // V2.13.0 R3：LLM-as-judge 双指标（降级/未启用时字段留 null，不影响门禁）
         if (judgeService != null && answer != null && !answer.isBlank()) {
             judgeService.faithfulness(goldenCase.getQuery(), answer)
@@ -284,5 +336,113 @@ public class AnswerEvalService {
 
     private static double round2(double v) {
         return Math.round(v * 100.0) / 100.0;
+    }
+
+    // ==================== V2.13.0 收尾 #7：模型 A/B 对比 ====================
+
+    /**
+     * 两模型同黄金集对比：逐 case 各生成一次（temperature 0 覆写链）→ 要点召回对比 →
+     * LLM judge pairwise 择优（PREFER A/B/TIE）。输出胜率与逐 case 明细。
+     * 生成侧经 {@link AgentService#chatSimple} 直调（不走 answerGenerator，
+     * 因其绑定激活模型；对比需显式 modelId）。
+     */
+    public ModelCompareReport compareModels(String modelA, String modelB,
+                                            com.gewu.module.agent.service.AgentService agentService,
+                                            com.gewu.module.knowledge.service.KnowledgeBaseService knowledgeBaseService,
+                                            com.gewu.module.evals.service.LlmJudgeService judge) throws IOException {
+        Path casesFile = resolveCasesFile();
+        AnswerCaseFile caseFile = objectMapper.readValue(casesFile.toFile(), AnswerCaseFile.class);
+        List<AnswerGoldenCase> cases = caseFile.getCases();
+        if (cases == null || cases.isEmpty()) {
+            throw new IllegalStateException("回答黄金集为空: " + casesFile);
+        }
+
+        ModelCompareReport report = new ModelCompareReport();
+        report.setModelA(modelA);
+        report.setModelB(modelB);
+        report.setTotal(cases.size());
+        List<ModelCompareReport.CompareCaseResult> rows = new ArrayList<>(cases.size());
+        int winsA = 0, winsB = 0, ties = 0, degraded = 0;
+        double sumRecallA = 0, sumRecallB = 0;
+
+        for (AnswerGoldenCase c : cases) {
+            ModelCompareReport.CompareCaseResult row = new ModelCompareReport.CompareCaseResult();
+            row.setId(c.getId());
+            row.setQuery(c.getQuery());
+
+            String context;
+            try {
+                context = knowledgeBaseService.hybridSearch(c.getQuery(), null, 4).stream()
+                        .map(r -> "《" + r.getDocumentName() + "》：" + r.getContent())
+                        .collect(java.util.stream.Collectors.joining("\n\n"));
+            } catch (Exception e) {
+                context = "";
+            }
+            String system = "你是格物平台的评测回答器。请仅依据以下知识库资料回答用户问题，"
+                    + "用事实性陈述完整覆盖问题涉及的要点，不要编造资料未提及的内容。"
+                    + (context.isBlank() ? "" : "\n\n【知识库资料】\n" + context);
+
+            String answerA = safeChat(agentService, c.getQuery(), system, modelA);
+            String answerB = safeChat(agentService, c.getQuery(), system, modelB);
+            double recallA = pointRecallOf(c, answerA);
+            double recallB = pointRecallOf(c, answerB);
+            row.setRecallA(round4(recallA));
+            row.setRecallB(round4(recallB));
+            sumRecallA += recallA;
+            sumRecallB += recallB;
+
+            if (judge != null) {
+                OptionalDouble pref = judge.prefer(c.getQuery(), answerA, answerB);
+                if (pref.isEmpty()) {
+                    degraded++;
+                    row.setPreference("TIE");
+                    ties++;
+                } else {
+                    String pick = pref.getAsDouble() > 0 ? "A" : pref.getAsDouble() < 0 ? "B" : "TIE";
+                    row.setPreference(pick);
+                    if ("A".equals(pick)) winsA++;
+                    else if ("B".equals(pick)) winsB++;
+                    else ties++;
+                }
+            } else {
+                degraded++;
+                row.setPreference("TIE");
+                ties++;
+            }
+            rows.add(row);
+        }
+
+        report.setWinsA(winsA);
+        report.setWinsB(winsB);
+        report.setTies(ties);
+        report.setJudgeDegradedCount(degraded);
+        report.setMeanRecallA(round4(sumRecallA / Math.max(1, cases.size())));
+        report.setMeanRecallB(round4(sumRecallB / Math.max(1, cases.size())));
+        report.setResults(rows);
+        log.info("[evals][compare] A={} B={} total={} winsA={} winsB={} ties={} meanRecallA={} meanRecallB={}",
+                modelA, modelB, cases.size(), winsA, winsB, ties,
+                report.getMeanRecallA(), report.getMeanRecallB());
+        return report;
+    }
+
+    private String safeChat(com.gewu.module.agent.service.AgentService agentService,
+                            String query, String system, String modelId) {
+        try {
+            com.gewu.module.agent.service.AgentService.AgentResult r = agentService.chatSimple(query, system, modelId, null, 0.0);
+            return r == null || r.getFinalAnswer() == null ? "" : r.getFinalAnswer();
+        } catch (Exception e) {
+            log.warn("[evals][compare] 生成失败 model={} err={}", modelId, e.getMessage());
+            return "";
+        }
+    }
+
+    private double pointRecallOf(AnswerGoldenCase c, String answer) {
+        int total = c.getExpectPoints() == null ? 0 : c.getExpectPoints().size();
+        if (total == 0) return 0.0;
+        int hit = 0;
+        for (AnswerGoldenCase.AnswerExpectPoint p : c.getExpectPoints()) {
+            if (AnswerPointMatcher.isPointHit(p.getKeywords(), answer)) hit++;
+        }
+        return (double) hit / total;
     }
 }

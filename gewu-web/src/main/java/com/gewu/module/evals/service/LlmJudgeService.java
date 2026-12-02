@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.regex.Matcher;
@@ -45,6 +46,23 @@ public class LlmJudgeService {
     /** 评审语境检索条数（与生成侧 answer-rag-top-k 同源对齐） */
     @Value("${gewu.evals.answer-rag-top-k:4}")
     private int ragTopK;
+
+    /**
+     * V2.13.0 收尾 #2：judge 独立模型 ID（空=当前激活模型）。置非空时评审与生成解耦，
+     * 消除自我偏好偏差（如生成用火山、评审用 NewAPI 另一路）。
+     */
+    @Value("${gewu.evals.judge-model:}")
+    private String judgeModel;
+
+    /**
+     * V2.13.0 收尾 #4：低于该分数触发复评（0=关闭）。
+     */
+    @Value("${gewu.evals.judge-recheck-below:0.8}")
+    private double judgeRecheckBelow;
+
+    /** 复评额外次数（取中位数；判定「评审不稳定」的方差阈值） */
+    @Value("${gewu.evals.judge-recheck-runs:2}")
+    private int judgeRecheckRuns;
 
     /** 评审模式标注（透出进报告） */
     public String mode() {
@@ -90,10 +108,67 @@ public class LlmJudgeService {
         }
     }
 
-    private OptionalDouble callJudge(String system, String user, String metric) {
+    /**
+     * V2.13.0 收尾 #7：两模型逐 case 择优（A/B/TIE）。与打分式评审不同，
+     * pairwise 不受评分尺度漂移影响；随机化展示顺序的防偏设计由调用方保证。
+     */
+    public OptionalDouble prefer(String query, String answerA, String answerB) {
+        String system = "你是评测评审员。给定【问题】与两个模型的回答 A、B，判断哪个更好地回答了问题意图"
+                + "（不评事实正确性，只评覆盖与切题）。A 明显更好输出 PREFER: A；B 明显更好输出 PREFER: B；"
+                + "相当输出 PREFER: TIE。只输出一行 PREFER: X，随后一句理由。";
+        String user = "【问题】" + query + "\n\n【回答 A】\n" + answerA + "\n\n【回答 B】\n" + answerB;
         try {
-            // 复用 R1 temperature 覆写链：评审温度 0（确定性）
-            AgentService.AgentResult result = agentService.chatSimple(user, system, null, null, 0.0);
+            AgentService.AgentResult result = agentService.chatSimple(user, system,
+                    judgeModel == null || judgeModel.isBlank() ? null : judgeModel, null, 0.0);
+            String text = result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
+            Matcher m = Pattern.compile("PREFER\\s*[:：]\\s*(A|B|TIE)", Pattern.CASE_INSENSITIVE).matcher(text);
+            if (!m.find()) {
+                log.warn("[evals][judge] pairwise 解析失败（降级为 TIE）：head={}",
+                        text.replaceAll("\\s+", " ").substring(0, Math.min(120, text.length())));
+                return OptionalDouble.of(0); // 0 编码 TIE
+            }
+            String pick = m.group(1).toUpperCase();
+            return OptionalDouble.of("A".equals(pick) ? 1 : "B".equals(pick) ? -1 : 0);
+        } catch (Exception e) {
+            log.warn("[evals][judge] pairwise 调用失败（降级为 TIE）：{}", e.getMessage());
+            return OptionalDouble.of(0);
+        }
+    }
+
+    private OptionalDouble callJudge(String system, String user, String metric) {
+        OptionalDouble first = callJudgeOnce(system, user, metric);
+        if (first.isEmpty() || judgeRecheckBelow <= 0 || judgeRecheckRuns <= 0) {
+            return first;
+        }
+        // V2.13.0 收尾 #4：低分复评取中位数——低分可能是一次性误判，
+        // 多次评审中位数更稳；分数离散大时记「评审不稳定」告警（可观测）
+        if (first.getAsDouble() >= judgeRecheckBelow) {
+            return first;
+        }
+        List<Double> samples = new ArrayList<>();
+        samples.add(first.getAsDouble());
+        for (int i = 0; i < judgeRecheckRuns; i++) {
+            OptionalDouble retry = callJudgeOnce(system, user, metric);
+            retry.ifPresent(samples::add);
+        }
+        java.util.Collections.sort(samples);
+        double median = samples.get(samples.size() / 2);
+        double min = samples.get(0);
+        double max = samples.get(samples.size() - 1);
+        if (max - min > 0.3) {
+            log.warn("[evals][judge] {} 评审不稳定：samples={}（极差 > 0.3，取中位数 {}）",
+                    metric, samples, median);
+        } else {
+            log.info("[evals][judge] {} 低分复评：samples={} → median={}", metric, samples, median);
+        }
+        return OptionalDouble.of(median);
+    }
+
+    private OptionalDouble callJudgeOnce(String system, String user, String metric) {
+        try {
+            // 复用 R1 temperature 覆写链：评审温度 0（确定性）；judge-model 非空时走独立模型（#2）
+            AgentService.AgentResult result = agentService.chatSimple(user, system,
+                    judgeModel == null || judgeModel.isBlank() ? null : judgeModel, null, 0.0);
             String text = result == null || result.getFinalAnswer() == null ? "" : result.getFinalAnswer();
             Matcher m = SCORE_PATTERN.matcher(text);
             if (!m.find()) {
