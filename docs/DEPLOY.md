@@ -420,6 +420,9 @@ docker tag swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/minio/minio:latest
 ```
 ③ 永久改 `docker-compose.yml` 中 gewu-minio 的 `image:` 为上述华为云完整地址（自担第三方源信任风险）。
 
+**Q11：正常 `mvn package` 打出的 jar 里混入了 `$$SpringCGLIB$$` 类，运行期注入字段 NPE？**
+CGLIB 代理类只在**运行期**生成，正常编译/打包不会产生；若 jar 里出现，是 `target/classes` 被某次带类落盘参数的运行污染（如 JVM agent/TroubleShooting 工具/调试参数触发 CGLIB 类落盘），而 `mvn package` **不 clean 会原样携带**陌生 class（Maven 只覆盖自己认识的文件）。修复：`mvn clean`（或手动删 target）后重新打包。防复发：**打包前 clean**（尤其模式 B 本地打包进镜像前），出现该症状先 `tar -tf <jar> | grep SpringCGLIB` 验证。
+
 ## U4 Redis
 
 - compose 已内置 `gewu-redis`（redis:7-alpine，无持久化纯缓存），`gewu-server` 自动连接，无需额外配置。
@@ -571,6 +574,19 @@ Successfully applied 1 migration to schema "public", now at version v3
 | `GEWU_SCHEDULE_RETRY_BACKOFF_MS` | `30000` | 重试指数退避基线毫秒（`×2^(attempt-1)`）；睡眠在调度器线程上执行，重试上限有界故阻塞有界 |
 
 数据库：V12 迁移为 `task_runtime` 加 `idempotency_key VARCHAR(128)` + 唯一部分索引（`WHERE idempotency_key IS NOT NULL`），升级只跑增量 SQL（与 init.sql 双轨同步）。
+
+### 日志路径与构建注意事项（V2.12.2）
+
+> 背景：2026-11-13 某次带类落盘参数的运行把 CGLIB 代理类/AOT 产物写入 `target/classes`，被后续未 clean 的
+> `mvn package` 原样携带进 jar，陈旧代理类导致运行期注入字段 NPE、检索静默降级（详见 FAQ Q11）。
+
+| 环境变量/配置 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_LOG_FILE` | `logs/gewu-web.log` | 日志落盘路径。相对路径按 JVM 工作目录解析：容器 WORKDIR=/app → `/app/logs`；仓库根 `java -jar` → `logs/`；模块内 `mvn test`/IDE → `gewu-web/logs/`。需统一落点时显式覆盖 |
+| `GEWU_KNOWLEDGE_BM25_OR_FALLBACK` | `true` | BM25 路 AND 命中不足 topK 时以 OR 重查补足（AND 命中排前，按 chunkId 去重）；`false` 回到 V2.12.1 纯 AND 行为（V2.12.2 C2/R1） |
+
+打包纪律（详见 FAQ Q12）：模式 B 本地打包进镜像前**先 clean**（`mvn clean package` 或手动删 target），
+防止 `target/classes` 中运行期残留物被携带进 jar。
 
 ### 健康检查语义（V2.2.0）
 

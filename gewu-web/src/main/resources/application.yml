@@ -146,7 +146,9 @@ logging:
     # 日志格式含 traceId（空时显示 -），便于串联单次请求全部日志
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %5p [%X{traceId:--}] %-40.40logger{39} : %m%n"
   file:
-    name: logs/gewu-web.log
+    # 相对路径按 JVM 工作目录解析（容器 WORKDIR=/app → /app/logs；模块内 mvn test → gewu-web/logs）。
+    # 需要统一落点时用 GEWU_LOG_FILE 覆盖（V2.12.2）
+    name: ${GEWU_LOG_FILE:logs/gewu-web.log}
 jwt:
   secret: ${JWT_SECRET:mySecretKeyMustBeAtLeast32CharactersLongForHS512Algorithm}
   expiration: ${JWT_EXPIRATION:86400} # 24小时（秒）

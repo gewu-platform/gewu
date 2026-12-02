@@ -25,7 +25,10 @@ import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 知识库业务服务
@@ -56,6 +59,10 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
      */
     @Value("${langchain4j.knowledge.similarity-threshold:0.3}")
     private double similarityThreshold;
+
+    /** V2.12.2 C2/R1：BM25 AND 命中不足时 OR 补充召回（false 回到 V2.12.1 纯 AND 行为） */
+    @Value("${gewu.knowledge.bm25-or-fallback:true}")
+    private boolean bm25OrFallback;
 
     /**
      * 同步落库 + 落盘，并触发后台解析/embedding。
@@ -153,6 +160,8 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     /**
      * V2.9.0 R1 T1.1：BM25 关键词召回（ts_rank_cd 排序，无相似度阈值）。
      * 查询串用与建索引一致的 jieba 分词口径处理。
+     * V2.12.2 C2/R1：AND 命中不足 topK 时以 OR 重查补足（AND 命中排前），
+     * 开关 {@code gewu.knowledge.bm25-or-fallback}（默认 true；关闭行为与 V2.12.1 一致）。
      */
     public List<KnowledgeSearchResult> searchBm25(String query, Long documentId, int topK) {
         String tsQuery = ChineseTokenizer.toTsQuery(query);
@@ -160,7 +169,31 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
             return List.of();
         }
         int limit = topK > 0 ? topK : TOP_K;
-        return chunkMapper.searchBm25(tsQuery, documentId, limit);
+        List<KnowledgeSearchResult> andHits = chunkMapper.searchBm25(tsQuery, documentId, limit);
+        if (!bm25OrFallback || andHits.size() >= limit
+                || tsQuery.indexOf('&') < 0) {
+            return andHits;
+        }
+        // AND 命中不足且查询含多个词：OR 补充召回，AND 命中优先排前（按 chunkId 去重）
+        String orQuery = ChineseTokenizer.toTsQueryOr(query);
+        List<KnowledgeSearchResult> orHits = chunkMapper.searchBm25(orQuery, documentId, limit);
+        if (orHits.isEmpty()) {
+            return andHits;
+        }
+        Set<Long> seen = andHits.stream().map(KnowledgeSearchResult::getChunkId)
+                .collect(Collectors.toSet());
+        List<KnowledgeSearchResult> merged = new ArrayList<>(andHits);
+        for (KnowledgeSearchResult r : orHits) {
+            if (seen.add(r.getChunkId())) {
+                merged.add(r);
+            }
+            if (merged.size() >= limit) {
+                break;
+            }
+        }
+        log.info("[R1] BM25 OR fallback: query='{}' andHits={} orSupplement={} merged={}",
+                query, andHits.size(), merged.size() - andHits.size(), merged.size());
+        return merged;
     }
 
     /**

@@ -50,6 +50,14 @@ public final class ChineseTokenizer {
         return tokenize(text).replace(' ', '&');
     }
 
+    /**
+     * V2.12.2 C2/R1：查询串 → OR 连接的 to_tsquery 表达式（词与词用 | 连接）。
+     * 仅用于 AND 命中不足 topK 时的第二阶段补充召回，不改变既有 AND 口径。
+     */
+    public static String toTsQueryOr(String text) {
+        return tokenize(text).replace(' ', '|');
+    }
+
     private static String clean(String word) {
         if (word == null || word.isBlank()) {
             return "";

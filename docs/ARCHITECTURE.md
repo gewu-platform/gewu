@@ -263,7 +263,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
   → UsageQuotaService.checkQuota（T6：SecurityContext 解析 userId，超限 429）
   → AgentService.chatStream
       → 会话持久化（chat_session/chat_message）
-      → RAG 检索（V2.9.0 R1：pgvector 向量路 + tsvector/BM25 关键词路各 topK*2 → RRF k=60 融合 → 可选 rerank 精排 → topK）
+      → RAG 检索（V2.9.0 R1：pgvector 向量路 + tsvector/BM25 关键词路各 topK*2 → RRF k=60 融合 → 可选 rerank 精排 → topK；V2.12.2：BM25 路 AND 命中不足 topK 时 OR 补充召回，AND 命中排前，`gewu.knowledge.bm25-or-fallback` 默认开）
       → LLM function-calling 循环（工具经 ToolRegistry 执行，审批经 Gateway）
       → llm_call_log 异步落库（token/费用/延迟）
   → SSE 十类事件流 → 前端渲染
