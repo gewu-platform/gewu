@@ -28,6 +28,7 @@ class ConversationServiceMultimodalTest {
                 mock(ChatMessageService.class),
                 mock(TokenUsageService.class),
                 mock(LlmMonitorService.class),
+                mock(com.gewu.module.chat.service.StreamProgressService.class),
                 storage,
                 mock(com.gewu.module.knowledge.service.DocumentParseService.class));
     }

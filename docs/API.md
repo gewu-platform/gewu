@@ -59,6 +59,7 @@
 > `imageUrls`（仅前端展示用，不入模型）。
 > 发送图片要求当前模型 `capability=multimodal`，否则返回 400 并附可读提示。
 | POST | `/mode` | 切换会话模式 |
+| GET | `/stream-status?sessionId=` | 流式生成状态（V2.13.1）：`{ inFlight, startedAt }`。流式内容完成才落库——刷新时若尾部 user 无 assistant 且在途，前端显示“正在生成”占位并轮询，避免误导性 typing 点；含 10 分钟僵尸条目兑底过滤 |
 | GET | `/health` | 健康探活（激活模型 / provider / key 是否已配置） |
 | GET | `/models` | 可用模型列表 |
 

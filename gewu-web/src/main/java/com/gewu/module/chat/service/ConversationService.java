@@ -42,6 +42,7 @@ public class ConversationService {
     private final ChatMessageService messageService;
     private final TokenUsageService tokenUsageService;
     private final LlmMonitorService llmMonitorService;
+    private final StreamProgressService streamProgressService;
     /** V2.5.0 M1.2：图片从 MinIO 读出后以 base64 传入模型（云端无法访问自部署地址） */
     private final FileStorage fileStorage;
     /** V2.5.0 M2：文档文本抽取（复用知识库解析器，不新建重复实现） */
@@ -465,6 +466,8 @@ public class ConversationService {
         );
 
         Sinks.Many<String> sink = Sinks.many().unicast().onBackpressureBuffer();
+        // V2.13.1：登记在途生成——刷新后前端可查询「正在生成」状态（流完成/失败时注销）
+        streamProgressService.start(sessionId);
         StringBuilder fullReply = new StringBuilder();
         long startTime = System.currentTimeMillis();
 
@@ -503,11 +506,13 @@ public class ConversationService {
                     );
                 }
                 sink.tryEmitComplete();
+                streamProgressService.finish(sessionId);
             }
 
             @Override
             public void onError(Throwable error) {
                 sink.tryEmitError(error);
+                streamProgressService.finish(sessionId);
             }
         });
 

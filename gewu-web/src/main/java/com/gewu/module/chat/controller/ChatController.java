@@ -10,6 +10,7 @@ import com.gewu.module.chat.service.ChatAttachmentService;
 import com.gewu.module.chat.service.CommandService;
 import com.gewu.module.chat.service.ContextCompactService;
 import com.gewu.module.chat.service.ConversationService;
+import com.gewu.module.chat.service.StreamProgressService;
 import com.gewu.module.monitor.service.UsageQuotaService;
 
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,8 @@ public class ChatController {
     private final CommandService commandService;
     private final LangChain4jConfig langChain4jConfig;
     private final UsageQuotaService usageQuotaService;
+    // V2.13.1：流式生成进度登记（刷新后前端查询「正在生成」状态）
+    private final StreamProgressService streamProgressService;
     /** V2.5.0 M1.1：对话图片附件上传（写 MinIO，返回预签名 URL） */
     private final ChatAttachmentService attachmentService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -274,6 +277,18 @@ public class ChatController {
         result.put("url", url);
         result.put("maxSizeBytes", ChatAttachmentService.maxSizeBytes());
         return R.success("上传成功", result);
+    }
+
+    /**
+     * V2.13.1：流式生成状态查询——刷新后前端检测「尾部 user 无 assistant」时调用，
+     * inFlight=true 显示"正在生成"占位并轮询，避免误导性的永久 typing 点。
+     */
+    @GetMapping("/stream-status")
+    public R<Map<String, Object>> streamStatus(@RequestParam String sessionId) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("inFlight", streamProgressService.isInFlight(sessionId));
+        result.put("startedAt", streamProgressService.startedAt(sessionId));
+        return R.success(result);
     }
 
     /**
