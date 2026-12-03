@@ -303,19 +303,10 @@ public class AgentService implements SubAgentRunner {
         lifecyclePublisher.publish(parentSessionId, AgentStreamResponse.subAgentLifecycle(
                 "subagent_started", runId, workerAgentId, childSessionId,
                 AgentTextUtils.truncate(task, 80), startedAtMs, null));
-        chatSessionService.createSession(childSessionId, "agent", null, def.getSystemPrompt(), parentUserId);
-        // 挂父会话（前端树形关联用）；无父（直连派发）则作留档型会话
-        if (parentSessionId != null && !parentSessionId.isBlank()) {
-            try {
-                com.gewu.module.chat.entity.ChatSession child = chatSessionService.getSession(childSessionId);
-                if (child != null) {
-                    child.setParentSessionId(parentSessionId);
-                    chatSessionService.updateSession(child);
-                }
-            } catch (Exception e) {
-                log.warn("[Dispatch] 子会话挂父失败（继续执行）：{}", e.getMessage());
-            }
-        }
+        // V2.13.1 修复：原子挂父——parentSessionId 随 insert 一同落库，
+        // 消灭旧「先建后补二次 update + 失败仅 WARN」的孤儿会话路径
+        chatSessionService.createSession(childSessionId, "agent", null, def.getSystemPrompt(),
+                parentUserId, parentSessionId);
         log.info("[Dispatch] 子会话已建：child={}, worker={}, parentSession={}",
                 childSessionId, workerAgentId, parentSessionId);
         // 子 Agent 免审批（编排场景无人值守，同步执行无审批通道，要求审批会永久挂起）；

@@ -455,12 +455,13 @@ public class ConversationService {
         // V2.5.0 M1.2：有图时构造图文混合消息
         messages.add(buildUserMessage(message, imageKeys));
 
-        // 异步保存用户消息（图片 object key 一并落库，供历史重载显示）
+        // V2.13.1 修复：流式入口先落 user（即使 LLM 中断也留痕），完成时 saveExchangeAndStats
+        // 只补 assistant + 统计——避免同一次发送写两条 user（刷新后由 1 条变 2 条）
         messageService.saveMessage(
                 sessionId, "user", message, imageKeys != null && !imageKeys.isEmpty() ? "multimodal" : "text",
                 imageKeys != null && !imageKeys.isEmpty() ? toJsonArray(imageKeys) : null,
                 modelId, message.length() / 4, 0, null,
-                UUID.randomUUID().toString(), null
+                UUID.randomUUID().toString(), userId
         );
 
         Sinks.Many<String> sink = Sinks.many().unicast().onBackpressureBuffer();
@@ -485,10 +486,21 @@ public class ConversationService {
 
                 if (StringUtils.hasText(replyText)) {
                     try {
-                        saveExchangeAndStats(sessionId, message, replyText, modelId, latency, userId);
+                        saveExchangeAndStats(sessionId, message, replyText, modelId, latency, userId, false);
                     } catch (Exception e) {
                         log.error("流式完成后保存统计失败：{}", e.getMessage(), e);
                     }
+                } else {
+                    // V2.13.1：空回复可观测——上游（NewAPI/GLM 实测偶发）返回 200 空流时静默成功，
+                    // 用户侧只见空白回答无任何痕迹；补 WARN + 监控埋点（status=empty_reply）
+                    log.warn("流式回复为空：sessionId={}, modelId={}, latency={}ms（上游返回空流，未落库）",
+                            sessionId, modelId, latency);
+                    llmMonitorService.asyncRecordCall(
+                            sessionId, modelId, null,
+                            message.length() / 4, 0, latency,
+                            "empty_reply", "上游返回空流（reply 为空），未落库",
+                            message, "", userId, null
+                    );
                 }
                 sink.tryEmitComplete();
             }
@@ -507,15 +519,24 @@ public class ConversationService {
      */
     private String saveExchangeAndStats(String sessionId, String userMessage, String replyText,
                                         String modelId, long latency, Long userId) {
+        return saveExchangeAndStats(sessionId, userMessage, replyText, modelId, latency, userId, true);
+    }
+
+    /**
+     * V2.13.1：saveUserMessage=false 用于流式路径——user 已在入口落库，此处只补 assistant + 统计。
+     */
+    private String saveExchangeAndStats(String sessionId, String userMessage, String replyText,
+                                        String modelId, long latency, Long userId, boolean saveUserMessage) {
         int inputTokens = userMessage.length() / 4;
         int outputTokens = replyText.length() / 4;
 
-        // 保存用户消息
-        messageService.saveMessage(
-                sessionId, "user", userMessage, "text", null,
-                modelId, inputTokens, 0, null,
-                UUID.randomUUID().toString(), null
-        );
+        if (saveUserMessage) {
+            messageService.saveMessage(
+                    sessionId, "user", userMessage, "text", null,
+                    modelId, inputTokens, 0, null,
+                    UUID.randomUUID().toString(), userId
+            );
+        }
 
         // 保存 AI 回复
         ChatMessage aiMessage = messageService.saveMessage(
@@ -577,7 +598,11 @@ public class ConversationService {
     }
 
     /**
-     * 删除会话
+     * 删除会话（V2.13.1 修复：级联改递归）。
+     *
+     * <p>旧实现仅删一层（注释假设「子会话无子级」），agent 派生链路若产生多层父子
+     * （子会话再派发/再派生）会漏删孙级。改用循环逐层收集与删除：支持任意深度，
+     * 并防御性处理环状引用（visited 集合）。对标参考实现仓「子随父生命周期归档」语义。</p>
      */
     @Transactional
     public void deleteSession(String sessionId) {
@@ -590,18 +615,27 @@ public class ConversationService {
             throw new BizException(ErrorCode.SESSION_NOT_FOUND.getCode(), "会话不存在：" + sessionId);
         }
 
-        // V2.8.1 fix：级联删除子会话（一层树：子会话无子级；父删则子不存活——修复删除父会话后子会话依然存活的问题）
-        java.util.List<ChatSession> children = sessionService.getSessionsByParentId(sessionId);
-        for (ChatSession child : children) {
-            messageService.deleteBySessionId(child.getId());
-            sessionService.deleteSession(child.getId());
-            log.info("级联删除子会话：childSessionId={}（父 {}）", child.getId(), sessionId);
+        // V2.13.1：递归级联删除（BFS 逐层收集，支持多层树；visited 防环）
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        queue.add(sessionId);
+        visited.add(sessionId);
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            java.util.List<ChatSession> children = sessionService.getSessionsByParentId(current);
+            for (ChatSession child : children) {
+                if (visited.add(child.getId())) {
+                    queue.add(child.getId());
+                }
+            }
+            messageService.deleteBySessionId(current);
+            sessionService.deleteSession(current);
+            if (!current.equals(sessionId)) {
+                log.info("级联删除子会话：childSessionId={}（根 {}）", current, sessionId);
+            }
         }
 
-        messageService.deleteBySessionId(sessionId);
-        sessionService.deleteSession(sessionId);
-
-        log.info("删除会话：sessionId={}", sessionId);
+        log.info("删除会话（含递归级联）：sessionId={}", sessionId);
     }
 
     /**

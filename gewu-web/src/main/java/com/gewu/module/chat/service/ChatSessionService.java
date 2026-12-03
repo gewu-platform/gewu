@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -30,6 +31,17 @@ public class ChatSessionService extends ServiceImpl<ChatSessionMapper, ChatSessi
      */
     @Transactional
     public void createSession(String sessionId, String mode, String model, String systemPrompt, Long userId) {
+        createSession(sessionId, mode, model, systemPrompt, userId, null);
+    }
+
+    /**
+     * V2.13.1 修复：创建会话（原子挂父）——parentSessionId 非空时随 insert 一同落库，
+     * 消灭「先建后补」二次 update 的吞异常路径（旧链路挂父失败仅 WARN → 孤儿子会话）。
+     * parentSessionId 可空：普通会话传 null 零改变。
+     */
+    @Transactional
+    public void createSession(String sessionId, String mode, String model, String systemPrompt, Long userId,
+                              String parentSessionId) {
         ChatSession session = new ChatSession();
         session.setId(sessionId);
         session.setUserId(userId);
@@ -39,11 +51,16 @@ public class ChatSessionService extends ServiceImpl<ChatSessionMapper, ChatSessi
         session.setMessageCount(0);
         session.setInputTokens(0L);
         session.setOutputTokens(0L);
+        // V2.13.1：派发链路原子挂父——级联删除依赖该列，NULL 即孤儿隐患
+        if (StringUtils.hasText(parentSessionId)) {
+            session.setParentSessionId(parentSessionId);
+        }
         session.setIsDeleted(0);
         // create_time/update_time 由数据库 DEFAULT CURRENT_TIMESTAMP 维护
 
         chatSessionMapper.insert(session);
-        log.info("创建会话成功：sessionId={}, userId={}, mode={}, model={}", sessionId, userId, mode, model);
+        log.info("创建会话成功：sessionId={}, userId={}, mode={}, model={}, parentSession={}",
+                sessionId, userId, mode, model, session.getParentSessionId());
     }
 
     /**

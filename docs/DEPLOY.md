@@ -302,6 +302,10 @@ GEWU_STORAGE_PUBLIC_ENDPOINT=http://<服务器IP>:9000   # 浏览器可达的 Mi
 GEWU_STORAGE_BUCKET=gewu
 GEWU_STORAGE_ACCESS_KEY=<已有MinIO的AK>
 GEWU_STORAGE_SECRET_KEY=<已有MinIO的SK>
+
+# ---------- 模型 API Key（V2.13.1 补传） ----------
+# yml 的 langchain4j.models.newapi 引用此变量；不透传时 newapi 模型 401（Invalid token）
+NEWAPI_API_KEY=<NewAPI网关的Key>
 ```
 
 启动（注意 `-f` 指定 standalone 编排）：
@@ -528,6 +532,13 @@ Successfully applied 1 migration to schema "public", now at version v3
 ### 检索评测与发布门禁（V2.12.0 R1）
 
 > 检索质量评测集 + 回归门禁。语料/评测集/基线随仓维护在 `database/evals/`（详见 `database/evals/README.md`）。
+
+### 模型 maxTokens（V2.13.1）
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| `langchain4j.models.<id>.maxTokens` | `4096` | 单次回答生成上限（同步+流式统一）。此前流式链路不传 maxTokens、默认 1024，中文长回答 ≈795 字即被上游接断且半截照常落库；调大可支持更长回答，调小可限成本 |
+| 空回复埋点 | — | 流式完成时 reply 为空（上游偶发空流）会记 `llm_call_log`（`status=empty_reply`）并输出 WARN，不落 chat_message |
 
 | 环境变量/配置 | 默认 | 说明 |
 |---|---|---|

@@ -75,9 +75,10 @@ public class LangChain4jConfig {
         private Double temperature = 0.7;
 
         /**
-         * 最大生成 token 数（控制回复长度，默认 1024）
+         * 最大生成 token 数（控制回复长度，默认 4096）。
+         * V2.13.1：1024 会导致中文长回答被硬接断（≈795 字即触顶），半句照常落库。
          */
-        private Integer maxTokens = 1024;
+        private Integer maxTokens = 4096;
 
         /**
          * 模型能力标记（V2.5.0 M1.3）：text=纯文本 / multimodal=支持图片输入。
@@ -172,7 +173,7 @@ public class LangChain4jConfig {
                 .temperature(temperature)
                 .timeout(Duration.ofSeconds(300))
                 .maxRetries(2)
-                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 1024)
+                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 4096)
                 .defaultRequestParameters(thinkingDisabledParams())
                 .logRequests(true)
                 .logResponses(true)
@@ -197,7 +198,7 @@ public class LangChain4jConfig {
                 .temperature(config.getTemperature())
                 .timeout(Duration.ofSeconds(300))
                 .maxRetries(2)
-                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 1024)
+                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 4096)
                 .defaultRequestParameters(thinkingDisabledParams())
                 .logRequests(true)
                 .logResponses(true)
@@ -265,6 +266,9 @@ public class LangChain4jConfig {
                 .apiKey(config.getApiKey())
                 .modelName(config.getModelName())
                 .temperature(config.getTemperature())
+                // V2.13.1：流式链路同样带上 maxTokens——此前缺失导致上游按网关默认接断长回答，
+                // 半截内容按 success 落库（DB 仅 795 字的实测根因）。
+                .maxTokens(config.getMaxTokens() != null ? config.getMaxTokens() : 4096)
                 .timeout(Duration.ofSeconds(300))
                 .defaultRequestParameters(params)
                 .logRequests(true)
