@@ -41,6 +41,9 @@ CREATE INDEX IF NOT EXISTS idx_chat_message_create_time ON chat_message(create_t
 -- P8a: 智能模式工具调用轨迹留档（编排层：模型+工具+RAG 统一编排）
 ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS tool_calls JSONB DEFAULT NULL;
 COMMENT ON COLUMN chat_message.tool_calls IS '智能模式工具调用轨迹（JSON 数组：iteration/tool/input/result）';
+-- V2.13.2: RAG 检索证据（JSON 数组：chunkId/documentId/docName/quote/score/rerankScore/chunkIndex）
+ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS evidence JSONB DEFAULT NULL;
+COMMENT ON COLUMN chat_message.evidence IS 'RAG 检索证据（JSON 数组，assistant 消息落库时写入）';
 CREATE INDEX IF NOT EXISTS idx_chat_message_role ON chat_message(role);
 -- T3 上下文压缩标记：1 = 内容已并入会话 context_summary，构建 LLM 上下文时跳过
 ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS compressed SMALLINT DEFAULT 0;

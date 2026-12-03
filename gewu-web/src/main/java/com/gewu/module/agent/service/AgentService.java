@@ -488,6 +488,9 @@ public class AgentService implements SubAgentRunner {
 
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
+            // V2.13.2：RAG 证据 JSON 留档——本轮流式回答落库时随 assistant 消息写入，
+            // 修复刷新后历史 API 无 evidence、右栏显示「暂无溯源数据」
+            String evidenceJson = null;
             if (finalSystemPrompt != null && !finalSystemPrompt.isBlank()) {
                 messages.add(SystemMessage.from(finalSystemPrompt));
             }
@@ -549,6 +552,12 @@ public class AgentService implements SubAgentRunner {
                         run.put("steps", steps);
                         // V2.11.0 R5/T5.3：绑定命中清单随 run 摘要透出（前端展示随下批次）
                         run.putAll(bindingTrace);
+                        // V2.13.2：evidence 落库快照（不阻断流式输出；序列化失败仅告警）
+                        try {
+                            evidenceJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(evidenceOut);
+                        } catch (Exception e) {
+                            log.warn("evidence 序列化失败（不阻断对话）：{}", e.getMessage());
+                        }
                         sink.next(AgentStreamResponse.rag(hit, evidenceOut, run));
                         log.info("RAG 注入：docs={}, hits={}", finalKnowledgeIds, hit);
                     } else {
@@ -702,7 +711,7 @@ public class AgentService implements SubAgentRunner {
                                 aiMessage.text() != null ? aiMessage.text() : "");
                         if (sessionMode) {
                             persistAssistantExchange(sessionId, userId, targetModel, text,
-                                    totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId);
+                                    totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
                         }
                         sink.next(AgentStreamResponse.done(text, iterNum, toolsUsed, targetModel,
                                 totalInputTokens.get(), totalOutputTokens.get()));
@@ -782,7 +791,7 @@ public class AgentService implements SubAgentRunner {
                 String limitText = "已达最大迭代次数（" + MAX_ITERATIONS + "），工具调用中止。";
                 if (sessionMode) {
                     persistAssistantExchange(sessionId, userId, targetModel, limitText,
-                            totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId);
+                            totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
                 }
                 sink.next(AgentStreamResponse.done(
                         limitText, iteration.get(), toolsUsed, targetModel,
@@ -1081,13 +1090,22 @@ public class AgentService implements SubAgentRunner {
     private void persistAssistantExchange(String sessionId, Long userId, String model,
                                           String reply, int inputTokens, int outputTokens,
                                           List<Map<String, Object>> toolTrace, String runId) {
+        persistAssistantExchange(sessionId, userId, model, reply, inputTokens, outputTokens, toolTrace, runId, null);
+    }
+
+    /**
+     * V2.13.2：带 RAG 证据落库的重载（evidenceJson 可为 null）
+     */
+    private void persistAssistantExchange(String sessionId, Long userId, String model,
+                                          String reply, int inputTokens, int outputTokens,
+                                          List<Map<String, Object>> toolTrace, String runId, String evidenceJson) {
         try {
             String toolCallsJson = (toolTrace == null || toolTrace.isEmpty()) ? null
                     : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(toolTrace);
             com.gewu.module.chat.entity.ChatMessage saved = chatMessageService.saveMessage(
                     sessionId, "assistant", reply, "text", null,
                     model, inputTokens, outputTokens, "stop",
-                    UUID.randomUUID().toString(), userId, toolCallsJson);
+                    UUID.randomUUID().toString(), userId, toolCallsJson, evidenceJson);
             chatSessionService.incrementMessageCount(sessionId);
             chatSessionService.updateTokenStats(sessionId, inputTokens, outputTokens);
             if (saved.getId() != null) {

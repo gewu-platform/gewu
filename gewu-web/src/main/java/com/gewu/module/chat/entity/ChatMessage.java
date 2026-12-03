@@ -93,6 +93,14 @@ public class ChatMessage implements Serializable {
     private String toolCalls;
 
     /**
+     * V2.13.2：RAG 检索证据（JSON 数组字符串：chunkId/documentId/docName/quote/score/...）
+     * 写读经 JsonbTypeHandler 直写 jsonb；assistant 消息落库时随 SSE evidence 一并写入，
+     * 修复刷新后历史 API 无证据、右栏显示「暂无溯源数据」的问题。
+     */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String evidence;
+
+    /**
      * T3 上下文压缩标记 - 1=内容已并入 context_summary（构建 LLM 上下文时跳过）
      */
     private Integer compressed;

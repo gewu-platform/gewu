@@ -46,7 +46,7 @@
 | POST | `/session/active` | 获取或创建（幂等复用） |
 | GET | `/sessions` | 会话列表 |
 | GET | `/session/{id}` | 会话详情 |
-| GET | `/session/{id}/messages` | 历史消息 |
+| GET | `/session/{id}/messages` | 历史消息（V2.13.2：assistant 消息携带 `evidence` 溯源证据 JSON 数组） |
 | GET | `/session/{id}/stats` | 会话 token 统计 |
 | DELETE | `/session/{id}` | 删除会话（**级联删除其全部派生子会话与子消息**，V2.8.1；子会话无子级，单层遍历） |
 | POST | `/session/{id}/clear` | 清空历史 |

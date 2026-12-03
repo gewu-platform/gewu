@@ -41,6 +41,18 @@ public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessa
                                    String imageUrls, String model, Integer inputTokens,
                                    Integer outputTokens, String finishReason, String requestId, Long userId,
                                    String toolCalls) {
+        return saveMessage(sessionId, role, content, contentType, imageUrls, model, inputTokens,
+                outputTokens, finishReason, requestId, userId, toolCalls, null);
+    }
+
+    /**
+     * V2.13.2：保存消息（RAG 证据持久化）——assistant 落库时随 toolCalls 一并写入 evidence JSON。
+     */
+    @Transactional
+    public ChatMessage saveMessage(String sessionId, String role, String content, String contentType,
+                                   String imageUrls, String model, Integer inputTokens,
+                                   Integer outputTokens, String finishReason, String requestId, Long userId,
+                                   String toolCalls, String evidence) {
         ChatMessage message = new ChatMessage();
         message.setSessionId(sessionId);
         message.setUserId(userId);
@@ -54,6 +66,7 @@ public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessa
         message.setFinishReason(finishReason);
         message.setRequestId(requestId);
         message.setToolCalls(toolCalls);
+        message.setEvidence(evidence);
         // create_time 由数据库 DEFAULT CURRENT_TIMESTAMP 维护
 
         chatMessageMapper.insert(message);
