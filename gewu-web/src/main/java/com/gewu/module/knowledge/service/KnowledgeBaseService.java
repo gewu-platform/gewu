@@ -46,6 +46,8 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     private final ModelProviderService modelProviderService;
     private final DocumentChunkMapper chunkMapper;
     private final KnowledgeIndexingService indexingService;
+    /** V2.14.0 R1：库实体 Mapper（resolveLibraryDocumentIds 存在性校验） */
+    private final com.gewu.module.knowledge.mapper.KnowledgeLibraryMapper libraryMapper;
     /** V2.5.0 M1.1.1：文件统一存 MinIO；库表仅存 object key */
     private final FileStorage fileStorage;
     /** V2.9.0 R1 T1.3：融合后精排（关闭/失败时原序返回） */
@@ -72,11 +74,29 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
      */
     @Transactional
     public KnowledgeDocument saveDocument(MultipartFile file, String createdBy) throws IOException {
+        return saveDocument(file, createdBy, null);
+    }
+
+    /**
+     * V2.14.0 R1/T1.6：上传指定库。kbId 缺省（null/空/未知库）落默认库——API 宽松保证
+     * 存量调用兼容；前端 UI 层始终显式传库。
+     */
+    @Transactional
+    public KnowledgeDocument saveDocument(MultipartFile file, String createdBy, String kbId) throws IOException {
         String fileName = file.getOriginalFilename();
         String ext = getFileExtension(fileName);
 
         if (!List.of("pdf", "docx", "txt", "md").contains(ext.toLowerCase())) {
             throw new IllegalArgumentException("Unsupported file type: " + ext);
+        }
+
+        // 库归属解析：显式传了且存在 → 该库；否则默认库（向后兼容语义与 V15 回填一致）
+        String effectiveKbId = DEFAULT_KNOWLEDGE_BASE_ID;
+        if (kbId != null && !kbId.isBlank()) {
+            if (libraryMapper.selectById(kbId.trim()) == null) {
+                throw new IllegalArgumentException("知识库不存在: " + kbId);
+            }
+            effectiveKbId = kbId.trim();
         }
 
         // V2.5.0 M1.1.1：文件统一写入 MinIO，库表仅存 object key（原 uploads/ 本地目录废弃）
@@ -90,6 +110,7 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         doc.setStatus(1);
         doc.setCreatedBy(createdBy != null ? createdBy : "system");
         doc.setFilePath(objectKey);
+        doc.setKbId(effectiveKbId);
         doc.setCreateTime(java.time.LocalDateTime.now());
         doc.setUpdateTime(java.time.LocalDateTime.now());
 
@@ -109,11 +130,12 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     }
 
     /**
-     * V2.11.0 R5/T5.2：库级绑定聚合——按知识库 ID 实时聚合库下全部文档 ID。
+     * V2.14.0 R1/T1.3：库级绑定聚合——按真实库实体（knowledge_library）过滤库下文档。
      *
-     * <p>当前知识库为单层结构（knowledge_document 无库实体/外键），唯一隐式库为
-     * {@link #DEFAULT_KNOWLEDGE_BASE_ID} = 全库文档集合。检索时实时查询，新增/删除
-     * 文档自动纳入，避免文档 ID 直绑随增删腐烂。未知库 ID 告警并忽略。</p>
+     * <p>V2.11.0 时代为单层结构："default" 特判为全库聚合。V2.14.0 引入库实体后语义切换：
+     * 传入的库 ID 直接按 {@code kb_id IN (...)} 过滤（"default" 即默认库的业务键，
+     * 不再特判）；未传/传空 = 空集（不注入），<b>绝不退化为全库检索</b>；
+     * 不存在或已删除的库 ID 告警后按空集处理（隔离优先于容错）。</p>
      */
     public static final String DEFAULT_KNOWLEDGE_BASE_ID = "default";
 
@@ -121,20 +143,30 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         if (knowledgeBaseIds == null || knowledgeBaseIds.isEmpty()) {
             return List.of();
         }
-        boolean wholeLibrary = false;
-        for (String id : knowledgeBaseIds) {
-            if (DEFAULT_KNOWLEDGE_BASE_ID.equalsIgnoreCase(id == null ? null : id.trim())) {
-                wholeLibrary = true;
-            } else {
-                log.warn("[R5/T5.2] 忽略未知知识库 ID '{}'（当前知识库为单层结构，仅支持 '{}'）",
-                        id, DEFAULT_KNOWLEDGE_BASE_ID);
+        List<String> ids = knowledgeBaseIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        // 库存在性校验：未知/已删库过滤掉（告警可观测），防绑定悬空后退化为全库语义
+        List<String> validIds = ids.stream()
+                .filter(id -> libraryMapper.selectById(id) != null)
+                .toList();
+        java.util.Set<String> validSet = java.util.Set.copyOf(validIds);
+        for (String id : ids) {
+            if (!validSet.contains(id)) {
+                log.warn("[V2.14.0] 忽略不存在或已删除的知识库 ID '{}'（隔离优先：不回退全库语义）", id);
             }
         }
-        if (!wholeLibrary) {
+        if (validIds.isEmpty()) {
             return List.of();
         }
         return list(new LambdaQueryWrapper<KnowledgeDocument>()
                         .select(KnowledgeDocument::getId)
+                        .in(KnowledgeDocument::getKbId, validIds)
                         .eq(KnowledgeDocument::getDeleted, 0)
                         .orderByAsc(KnowledgeDocument::getId))
                 .stream().map(KnowledgeDocument::getId)
@@ -143,18 +175,69 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     }
 
     /**
-     * V2.9.0 R1 T1.2：全库检索入口（签名不变，内部改走混合召回 + 精排）
+     * V2.9.0 R1 T1.2：检索入口（V2.14.0 语义：默认库范围混合召回 + 精排——
+     * 原全库语义已随多库隔离废止；工作流节点等存量调用方等价于绑定默认库）。
      */
     public List<KnowledgeSearchResult> search(String query, int topK) {
-        return hybridSearch(query, null, topK);
+        return hybridSearchInLibraries(query, List.of(DEFAULT_KNOWLEDGE_BASE_ID), topK, null);
     }
 
     /**
      * P8b：限定单文档内的检索（编排层 RAG 注入用），签名不变，内部改走混合召回。
-     * 向量阈值仍按原逻辑放宽至配置值的 60%（限库内命中面更小）。
+     * 向量阈值仍按原逻辑放宽至覆写值的 60%（限单文档命中面更小；覆写空 = 全局配置）。
+     * V2.14.0 T2.1：thresholdOverride 供 Agent 级 ragSimilarityThreshold 覆写。
+     */
+    public List<KnowledgeSearchResult> searchByDocument(String query, Long documentId, int topK,
+                                                        Double thresholdOverride) {
+        double base = thresholdOverride != null && thresholdOverride > 0
+                ? thresholdOverride : similarityThreshold;
+        return hybridSearchWithThreshold(query, documentId, topK, Math.max(0.1, base * 0.6));
+    }
+
+    /**
+     * V2.14.0 T2.1：兼容旧签名（阈值走全局配置）。
      */
     public List<KnowledgeSearchResult> searchByDocument(String query, Long documentId, int topK) {
-        return hybridSearch(query, documentId, topK);
+        return searchByDocument(query, documentId, topK, null);
+    }
+
+    /**
+     * V2.14.0：以显式阈值执行单文档混合检索（原 hybridSearch 的阈值参数化变体，
+     * 结构与 hybridSearch 完全同构）。
+     */
+    public List<KnowledgeSearchResult> hybridSearchWithThreshold(String query, Long documentId, int topK,
+                                                                 double threshold) {
+        int limit = topK > 0 ? topK : TOP_K;
+        int candidateLimit = limit * 2;
+        long vectorStart = System.nanoTime();
+        List<KnowledgeSearchResult> vectorHits = List.of();
+        String queryVecLiteral = null;
+        try {
+            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
+            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+            vectorHits = documentId == null
+                    ? chunkMapper.searchSimilar(queryVecLiteral, threshold, candidateLimit)
+                    : chunkMapper.searchSimilarInDocument(queryVecLiteral, documentId, threshold, candidateLimit);
+        } catch (Exception e) {
+            log.warn("[R1] 向量召回失败，query='{}': {}", query, e.getMessage());
+        }
+        long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
+
+        long bm25Start = System.nanoTime();
+        List<KnowledgeSearchResult> bm25Hits = List.of();
+        try {
+            bm25Hits = searchBm25(query, documentId, candidateLimit);
+        } catch (Exception e) {
+            log.warn("[R1] BM25 召回失败，query='{}': {}", query, e.getMessage());
+        }
+        long bm25Ms = (System.nanoTime() - bm25Start) / 1_000_000;
+
+        List<KnowledgeSearchResult> fused = ReciprocalRankFusion.fuse(vectorHits, bm25Hits, limit);
+        List<KnowledgeSearchResult> finalHits = rerankService.rerank(query, fused, limit);
+        log.info("[R1] hybrid search (threshold override) query='{}' documentId={} threshold={} "
+                        + "final={} vectorMs={} bm25Ms={}",
+                query, documentId, threshold, finalHits.size(), vectorMs, bm25Ms);
+        return finalHits;
     }
 
     /**
@@ -254,6 +337,72 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         }
         return finalHits;
     }
+
+    /**
+     * V2.14.0 R1/T1.4：限定库列表的混合检索（多库隔离主入口）。
+     *
+     * <p>语义红线：kbIds 为 null/空 = 空集（不注入），<b>不查库、不退化为全库检索</b>。
+     * 检索结构与 {@link #hybridSearch(String, Long, int)} 完全同构（向量路 + BM25 路
+     * + RRF 融合 + rerank），仅 SQL 侧增加 {@code kd.kb_id IN (...)} 过滤（JOIN 兜底）。</p>
+     *
+     * @param thresholdOverride 相似度阈值覆写（null = 全局配置值；V2.14.0 T2.1 Agent 级参数）
+     */
+    public List<KnowledgeSearchResult> hybridSearchInLibraries(String query, java.util.List<String> kbIds,
+                                                               Integer topK, Double thresholdOverride) {
+        if (kbIds == null || kbIds.isEmpty()) {
+            return List.of();
+        }
+        int limit = topK != null && topK > 0 ? topK : TOP_K;
+        int candidateLimit = limit * 2;
+        double threshold = thresholdOverride != null && thresholdOverride > 0
+                ? thresholdOverride : similarityThreshold;
+
+        long vectorStart = System.nanoTime();
+        List<KnowledgeSearchResult> vectorHits = List.of();
+        String queryVecLiteral = null;
+        try {
+            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
+            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+            vectorHits = chunkMapper.searchSimilarInLibraries(queryVecLiteral, kbIds, threshold, candidateLimit);
+        } catch (Exception e) {
+            log.warn("[V2.14.0] 向量召回失败（库={}），query='{}': {}", kbIds, query, e.getMessage());
+        }
+        long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
+
+        long bm25Start = System.nanoTime();
+        List<KnowledgeSearchResult> bm25Hits = List.of();
+        try {
+            String tsQuery = ChineseTokenizer.toTsQuery(query);
+            if (!tsQuery.isEmpty()) {
+                bm25Hits = chunkMapper.searchBm25InLibraries(tsQuery, kbIds, candidateLimit);
+                // 与 searchBm25 同款 AND 不足 OR 补充（bm25OrFallback 开关语义一致）
+                if (bm25OrFallback && bm25Hits.size() < candidateLimit && tsQuery.indexOf('&') >= 0) {
+                    String orQuery = ChineseTokenizer.toTsQueryOr(query);
+                    Set<Long> seen = bm25Hits.stream().map(KnowledgeSearchResult::getChunkId)
+                            .collect(Collectors.toSet());
+                    for (KnowledgeSearchResult r : chunkMapper.searchBm25InLibraries(orQuery, kbIds, candidateLimit)) {
+                        if (seen.add(r.getChunkId())) {
+                            bm25Hits.add(r);
+                        }
+                        if (bm25Hits.size() >= candidateLimit) {
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[V2.14.0] BM25 召回失败（库={}），query='{}': {}", kbIds, query, e.getMessage());
+        }
+        long bm25Ms = (System.nanoTime() - bm25Start) / 1_000_000;
+
+        List<KnowledgeSearchResult> fused = ReciprocalRankFusion.fuse(vectorHits, bm25Hits, limit);
+        List<KnowledgeSearchResult> finalHits = rerankService.rerank(query, fused, limit);
+        log.info("[V2.14.0] hybrid search in libraries query='{}' kbIds={} vectorHits={} bm25Hits={} "
+                        + "fused={} final={} vectorMs={} bm25Ms={}",
+                query, kbIds, vectorHits.size(), bm25Hits.size(), fused.size(), finalHits.size(),
+                vectorMs, bm25Ms);
+        return finalHits;
+    }
     @Transactional
     public boolean deleteDocument(Long documentId) {
         // 1. 先获取文档路径（用于物理删除）
@@ -291,6 +440,19 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         return this.list(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .orderByDesc(KnowledgeDocument::getCreateTime));
+    }
+
+    /**
+     * V2.14.0 R1：按库列文档（库详情页用）；kbId 为空时返回全库（管理视图兼容）。
+     */
+    public List<KnowledgeDocument> listDocumentsByLibrary(String kbId) {
+        LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
+                .eq(KnowledgeDocument::getDeleted, 0);
+        if (kbId != null && !kbId.isBlank()) {
+            wrapper.eq(KnowledgeDocument::getKbId, kbId.trim());
+        }
+        wrapper.orderByDesc(KnowledgeDocument::getCreateTime);
+        return this.list(wrapper);
     }
 
     private String toVectorLiteral(float[] vec) {

@@ -3,6 +3,7 @@ package com.gewu.module.evals.service;
 import com.gewu.module.agent.service.AgentService;
 import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import com.gewu.module.knowledge.service.KnowledgeLibraryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -99,7 +100,9 @@ public class LlmJudgeService {
 
     private String retrieveContext(String query) {
         try {
-            return knowledgeBaseService.hybridSearch(query, null, Math.max(1, ragTopK)).stream()
+            // V2.14.0 R4：评审语境与生成侧同源（评测库），topK 对齐 answer-rag-top-k
+            return knowledgeBaseService.hybridSearchInLibraries(
+                    query, List.of(KnowledgeLibraryService.EVALS_LIBRARY_ID), Math.max(1, ragTopK), null).stream()
                     .map(r -> "《" + r.getDocumentName() + "》：" + r.getContent())
                     .collect(Collectors.joining("\n\n"));
         } catch (Exception e) {

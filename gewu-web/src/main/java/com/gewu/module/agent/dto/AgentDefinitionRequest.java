@@ -59,7 +59,7 @@ public class AgentDefinitionRequest {
     /** T5 默认检索条数 */
     private Integer ragTopK;
 
-    /** V2.11.0 R5/T5.2：库级知识绑定（单层知识库仅支持 "default" = 全库文档集合） */
+    /** V2.14.0：库级知识绑定指向真实库实体（可多选；"default" 即默认库业务键） */
     private java.util.List<String> knowledgeBaseIds;
 
     // ==================== V2.11.0 P2：R3 工具权限策略 ====================

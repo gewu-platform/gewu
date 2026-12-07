@@ -412,6 +412,8 @@ public class AgentService implements SubAgentRunner {
         // V2.11.0 R5/T5.1+T5.2：知识 scope 解析（请求 > Agent 定义 > 默认）
         AgentKnowledgeScopeResolver.KnowledgeScope knowledgeScope;
         AgentConfig effectiveAgentConfig = null;
+        // V2.14.0 T2.1：Agent 级相似度阈值（null = 全局配置）
+        Double ragSimilarityThreshold = null;
 
         List<String> agentSkillIds = null;
         boolean progressiveSkills = false;
@@ -442,12 +444,17 @@ public class AgentService implements SubAgentRunner {
                 if (ragTopK == null && definition.getConfig().getRagTopK() != null) {
                     ragTopK = definition.getConfig().getRagTopK();
                 }
+                // V2.14.0 T2.1：Agent 级相似度阈值（请求级概念当前仅定义级；null = 全局配置）
+                if (ragSimilarityThreshold == null && definition.getConfig().getRagSimilarityThreshold() != null) {
+                    ragSimilarityThreshold = definition.getConfig().getRagSimilarityThreshold();
+                }
             }
         } else {
             specs = toolRegistry.getAllSpecifications();
             effectiveAgentId = null;
         }
-        // 解析优先链：请求显式绑定 > Agent 定义绑定 > 默认（无注入，V2.9.1 语义零改变）
+        // 解析优先链：请求显式绑定 > Agent 定义绑定 > 默认（无绑定 = 不注入；
+        // V2.14.0 起库级绑定指向真实库实体，"default" 即默认库业务键）
         knowledgeScope = knowledgeScopeResolver.resolve(
                 knowledgeDocumentIds, knowledgeBaseIds, effectiveAgentConfig);
         knowledgeDocumentIds = knowledgeScope.getDocumentIds();
@@ -469,6 +476,9 @@ public class AgentService implements SubAgentRunner {
         // T5 参数回退后再捕获为 final（lambda 内引用要求 effectively final）
         final List<Long> finalKnowledgeIds = knowledgeDocumentIds;
         final Integer finalRagTopK = ragTopK;
+        final Double finalRagSimilarityThreshold = ragSimilarityThreshold;
+        // V2.14.0 R1：库级绑定清单（scope 命中的库 ID，供库级联合检索用）
+        final List<String> finalScopeBaseIds = knowledgeScope.getKnowledgeBaseIds();
         List<ToolSpecification> finalSpecs = specs;
         String finalSystemPrompt = systemPromptFinal;
         String finalAgentId = effectiveAgentId;
@@ -495,7 +505,9 @@ public class AgentService implements SubAgentRunner {
                 messages.add(SystemMessage.from(finalSystemPrompt));
             }
 
-            // P8b RAG：指定知识文档时检索注入（失败降级继续，不阻断对话）
+            // P8b RAG：指定知识文档/库时检索注入（失败降级继续，不阻断对话）。
+            // V2.14.0 R1：scope 含库级绑定时走库级联合检索（一次查询覆盖多库，
+            // 文档级 ID 并入 scope.documentIds），不再逐文档循环。
             if (finalKnowledgeIds != null && !finalKnowledgeIds.isEmpty()) {
                 long ragStartMs = System.currentTimeMillis();
                 try {
@@ -503,9 +515,43 @@ public class AgentService implements SubAgentRunner {
                     StringBuilder ragCtx = new StringBuilder();
                     int hit = 0;
                     java.util.List<Map<String, Object>> evidenceOut = new java.util.ArrayList<>();
+                    // V2.14.0：库级绑定 → 多库联合检索；纯文档级绑定 → 逐文档检索（既有语义）
+                    boolean libraryScoped = finalScopeBaseIds != null && !finalScopeBaseIds.isEmpty();
+                    java.util.List<KnowledgeSearchResult> scopedResults = libraryScoped
+                            ? knowledgeBaseService.hybridSearchInLibraries(
+                                    userMessage, finalScopeBaseIds, topK, finalRagSimilarityThreshold)
+                            : List.of();
+                    if (libraryScoped) {
+                        for (KnowledgeSearchResult r : scopedResults) {
+                            if (hit >= topK) break;
+                            ragCtx.append(String.format("[%d] （《%s》 第%d段，相似度%.3f）\n%s\n\n",
+                                    hit + 1, r.getDocumentName(),
+                                    r.getChunkIndex() != null ? r.getChunkIndex() : 0,
+                                    r.getSimilarity() != null ? r.getSimilarity() : 0.0,
+                                    sanitizeKnowledgeDelimiter(r.getContent())));
+                            Map<String, Object> ev = new java.util.LinkedHashMap<>();
+                            ev.put("chunkId", r.getChunkId());
+                            ev.put("documentId", r.getDocumentId());
+                            ev.put("docName", r.getDocumentName());
+                            String quote = r.getContent() != null && r.getContent().length() > 160
+                                    ? r.getContent().substring(0, 160) + "…" : r.getContent();
+                            ev.put("quote", quote);
+                            ev.put("score", r.getSimilarity());
+                            ev.put("rerankScore", r.getRerankScore());
+                            ev.put("chunkIndex", r.getChunkIndex());
+                            evidenceOut.add(ev);
+                            hit++;
+                        }
+                    }
                     for (Long docId : finalKnowledgeIds) {
+                        if (libraryScoped && scopedResults.stream()
+                                .anyMatch(r -> docId.equals(r.getDocumentId()))) {
+                            // 该文档已由库级联合检索覆盖，跳过（防重复注入）
+                            continue;
+                        }
                         List<KnowledgeSearchResult> results =
-                                knowledgeBaseService.searchByDocument(userMessage, docId, topK);
+                                knowledgeBaseService.searchByDocument(userMessage, docId, topK,
+                                        finalRagSimilarityThreshold);
                         for (KnowledgeSearchResult r : results) {
                             if (hit >= topK) break;
                             ragCtx.append(String.format("[%d] （《%s》 第%d段，相似度%.3f）\n%s\n\n",
@@ -543,7 +589,10 @@ public class AgentService implements SubAgentRunner {
                         java.util.List<Map<String, Object>> steps = new java.util.ArrayList<>();
                         Map<String, Object> st1 = new java.util.LinkedHashMap<>();
                         st1.put("key", "retrieve");
-                        st1.put("detail", "知识库检索（" + finalKnowledgeIds.size() + " 篇文档）命中 " + hit + " 条");
+                        st1.put("detail", libraryScoped
+                                ? "知识库检索（" + finalScopeBaseIds.size() + " 个库，"
+                                  + finalKnowledgeIds.size() + " 篇文档）命中 " + hit + " 条"
+                                : "知识库检索（" + finalKnowledgeIds.size() + " 篇文档）命中 " + hit + " 条");
                         st1.put("durationMs", retrieveMs);
                         steps.add(st1);
                         Map<String, Object> run = new java.util.LinkedHashMap<>();
@@ -559,7 +608,8 @@ public class AgentService implements SubAgentRunner {
                             log.warn("evidence 序列化失败（不阻断对话）：{}", e.getMessage());
                         }
                         sink.next(AgentStreamResponse.rag(hit, evidenceOut, run));
-                        log.info("RAG 注入：docs={}, hits={}", finalKnowledgeIds, hit);
+                        log.info("RAG 注入：docs={}, kbIds={}, hits={}",
+                                finalKnowledgeIds, libraryScoped ? finalScopeBaseIds : "[]", hit);
                     } else {
                         Map<String, Object> run = new java.util.LinkedHashMap<>();
                         run.putAll(bindingTrace);
@@ -1117,10 +1167,17 @@ public class AgentService implements SubAgentRunner {
         }
     }
 
+    /**
+     * V2.14.0 T2.2：模型解析与失效回退——绑定的 modelId 不存在/已停用时回退激活模型
+     * （业界通行 fallbackToDefault），trace WARN 告警可观测。原行为为直接抛
+     * IllegalArgumentException，导致绑定模型下线的 Agent 整体不可用，属硬断裂。
+     */
     private String resolveModel(String modelId) {
         if (modelId != null && !modelId.isBlank()) {
             if (!langChain4jConfig.getModels().containsKey(modelId)) {
-                throw new IllegalArgumentException("未知模型 ID: " + modelId);
+                log.warn("[V2.14.0/T2.2] 绑定模型 '{}' 不存在或已停用，回退激活模型 '{}'",
+                        modelId, langChain4jConfig.getActiveModel());
+                return langChain4jConfig.getActiveModel();
             }
             return modelId;
         }

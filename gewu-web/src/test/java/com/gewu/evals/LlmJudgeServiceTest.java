@@ -47,7 +47,9 @@ class LlmJudgeServiceTest {
         judge = new LlmJudgeService(agentService, knowledgeBaseService);
         ReflectionTestUtils.setField(judge, "ragTopK", 4);
         // 评审语境检索默认成功返回一篇文档（个别用例内覆盖）
-        lenient().when(knowledgeBaseService.hybridSearch(anyString(), eq(null), anyInt()))
+        // V2.14.0 R4：judge 语境检索改走 hybridSearchInLibraries（评测库限定）
+        lenient().when(knowledgeBaseService.hybridSearchInLibraries(
+                        anyString(), any(), anyInt(), any()))
                 .thenReturn(List.of(doc("《格物平台架构说明.md》：核心由四层组成。")));
     }
 
@@ -76,7 +78,7 @@ class LlmJudgeServiceTest {
     @Test
     void relevance_解析成功且不依赖语境() {
         // 语境检索失败也不影响 relevance（重打桩用 lenient：部分用例不会触达该 stub）
-        lenient().when(knowledgeBaseService.hybridSearch(anyString(), eq(null), anyInt()))
+        lenient().when(knowledgeBaseService.hybridSearchInLibraries(anyString(), any(), anyInt(), any()))
                 .thenThrow(new RuntimeException("db down"));
         script("SCORE: 0.60\n理由：部分切题。");
         OptionalDouble v = judge.relevance("格物平台由几层组成？", "四层。");
@@ -109,7 +111,7 @@ class LlmJudgeServiceTest {
 
     @Test
     void faithfulness_语境失败降级_empty() {
-        when(knowledgeBaseService.hybridSearch(anyString(), eq(null), anyInt()))
+        when(knowledgeBaseService.hybridSearchInLibraries(anyString(), any(), anyInt(), any()))
                 .thenThrow(new RuntimeException("db down"));
         assertThat(judge.faithfulness("Q", "A").isPresent()).isFalse();
         // 评审调用不应发生（语境都拿不到）

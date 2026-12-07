@@ -19,6 +19,7 @@
 | 对话 | `/api/chat` | 消息收发/会话管理/压缩与模型设置（27 端点，3 个控制器） |
 | Agent | `/api/agent` | 对话（4 入口）/工具/审批/定义 CRUD |
 | 知识库 | `/api/knowledge` | 文档上传/解析/检索 |
+| 知识库实体 | `/api/knowledgeLibrary` | 库生命周期 CRUD（V2.14.0 R3：多库隔离） |
 | 检索评测 | `/api/evals` | 检索质量评测 runner + 基线门禁（V2.12.0 R1，仅 ADMIN） |
 | 长期记忆 | `/api/memory` | 记忆条目 CRUD（V2.11.0 R4，API 先行） |
 | 监控 | `/api/monitor` | 统计/日志/模型排行/用量报表（T6） |
@@ -158,7 +159,7 @@
 | PUT | `/definitions/{id}/enabled` | 启停（query 参数 enabled=true/false） |
 | POST | `/definitions/reload` | 热重载 |
 
-定义 `config` 核心字段：`modelId`、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`knowledgeBaseIds`（V2.11.0 R5 库级绑定，单层知识库仅 `"default"` = 全库文档集合，检索时实时聚合）、`ragTopK`（1-10，默认 4）。
+定义 `config` 核心字段：`modelId`（绑定的对话模型名，V2.14.0 起失效回退激活模型并告警，不再抛错）、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`knowledgeBaseIds`（库级绑定，V2.14.0 起指向真实知识库实体 `knowledge_library`，可多选；`"default"` 即默认库业务键）、`ragTopK`（1-10，默认 4）、`ragSimilarityThreshold`（V2.14.0 Agent 级相似度阈值，0~1，null=走全局配置）。
 
 **V2.11.0 P2 新增配置（均为 null/空 = 旧行为，服务端强制，前端仅展示）**：
 
@@ -179,12 +180,24 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/upload` | 上传文档（multipart：file；支持 md/txt/pdf/docx） |
-| GET | `/documents` | 文档列表（`status`：0=解析中 1=失败 2=已索引） |
+| POST | `/upload` | 上传文档（multipart：file + 可选 kbId；V2.14.0 起缺省落默认库，显式传库不存在则报错） |
+| GET | `/documents?kbId=` | 文档列表（V2.14.0 起可按库过滤，缺省=全库管理视图；`status`：0=解析中 1=失败 2=已索引） |
 | GET | `/document/{id}` | 详情 |
 | DELETE | `/document/{id}` | 删除（级联清向量） |
-| GET | `/search?query=&topK=` | 向量检索（相似度阈值默认 0.3，`ragHits` 语义同上） |
+| GET | `/search?query=&topK=&kbId=` | 混合检索（V2.14.0 R1：kbId 可选，缺省=默认库；不再支持全库检索语义；相似度阈值默认 0.3） |
 | POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
+
+## 知识库实体（/api/knowledgeLibrary，V2.14.0 R3）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `` | 建库（`name` 必填唯一，`description` 可选；id 生成 UUID 业务键） |
+| GET | `/list` | 库列表（默认库置顶，created_time 升序） |
+| GET | `/{id}` | 详情（含 `documentCount` 已索引文档数） |
+| PUT | `/{id}` | 更新（改 `name`/`description`；name 唯一性校验） |
+| DELETE | `/{id}` | **级联软删**：库 + 库内全部文档标记 deleted=1（chunk 与 MinIO 对象不动）；返回 `{removedDocuments}`。默认库（`is_default=1`）与评测库（`evals`）删除拒绝 |
+
+> 库实体为多库隔离的一等对象（V2.14.0 R1）：检索显式按库过滤，未传库列表=不注入。Agent `config.knowledgeBaseIds` 指向库业务键，可多选（`"default"` 即默认库，存量配置零迁移）。
 
 > 解析为异步：上传后轮询 `/documents` 至 `status=2` 再可用于 RAG 绑定。embedding 模型切换后存量文档需重建索引（v1.0 文档化方案，见 `docs/V1.0-PLAN.md`）。
 

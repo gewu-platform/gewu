@@ -7,6 +7,7 @@ import com.gewu.module.evals.dto.EvalExpectation;
 import com.gewu.module.evals.dto.EvalReport;
 import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import com.gewu.module.knowledge.service.KnowledgeLibraryService;
 import com.gewu.module.setting.service.ModelProviderService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -138,11 +139,13 @@ public class RetrievalEvalService {
         return unwrapped instanceof KnowledgeBaseService kbs ? kbs : knowledgeBaseService;
     }
 
-    /** 单条用例：进程内调 hybridSearch，按「文档名 + 内容摘要前 16 位」双锚点判定命中 */
+    /** 单条用例：进程内调 hybridSearch，按「文档名 + 内容摘要前 16 位」双锚点判定命中。
+     * V2.14.0 R4：检索评测固定限定评测库（语料边界精确化 + 跨库不串隔离验证） */
     private EvalCaseResult evalOne(EvalCase evalCase) {
         int topK = evalCase.getTopK() > 0 ? evalCase.getTopK() : 4;
         List<KnowledgeSearchResult> hits =
-                kb().hybridSearch(evalCase.getQuery(), null, topK);
+                kb().hybridSearchInLibraries(evalCase.getQuery(),
+                        List.of(KnowledgeLibraryService.EVALS_LIBRARY_ID), topK, null);
 
         Set<String> expected = new HashSet<>();
         if (evalCase.getExpect() != null) {

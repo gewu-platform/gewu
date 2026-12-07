@@ -73,6 +73,11 @@ public class KnowledgeDocument {
     private String errorMsg;
 
     /**
+     * 所属知识库业务键（V2.14.0 R1 多库隔离；缺省 default 库）
+     */
+    private String kbId;
+
+    /**
      * 创建时间
      */
     private LocalDateTime createTime;

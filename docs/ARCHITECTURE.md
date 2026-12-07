@@ -142,7 +142,7 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 3. `ToolApprovalGateway.check()` 新增 `approvalPolicy`（all/dangerous/none）且优先于旧 `requireApproval`；dangerous 按 `ToolRegistry.getRisk()` 判定，未登记工具按高危归类；`null` 完全沿用旧语义（含 DANGEROUS 无条件审批的管理员兜底），审批队列与 `/approval/*` 端点不变。
 4. `AgentKnowledgeScopeResolver` 解析知识优先级链：请求 > Agent 定义 > 默认不注入；库级 ID 实时聚合为文档 ID 与文档级 ID 合并去重；`rag.run.knowledgeScope/skillIds` 透出本次命中的绑定清单（对齐 V2.9.1 evidence/run 模式，前端展示随下批次）。
 
-**知识库组织结构实际发现（R5/T5.2 前置核查）**：当前为**单层知识库**——`knowledge_document` 仅含文档元数据（id/file_name/file_path/file_type/status/created_by/deleted 等），无 `kb_id` 外键、无 `knowledge_base` 表，`document_chunk.document_id` 直接挂文档；`created_by`（上传人）与 `file_type` 均非库分组语义。因此不引入 V10 迁移/init.sql 双轨改表，采用最贴近实现：唯一隐式库 `"default"` = 全库未删除文档集合，由 `KnowledgeBaseService.resolveLibraryDocumentIds()` 在检索时实时聚合，新增文档自动纳入。若后续引入多库实体，只需替换该解析点（并同步 V10 迁移 + gewu-init.sql）。
+**知识库组织结构（V2.14.0 R1 多库隔离已落地）**：`knowledge_library` 实体表（id 为 TEXT 业务键——seed 固定键 `default`/`evals`，用户建库为 UUID）+ `knowledge_document.kb_id`（NOT NULL + FK，V15 迁移存量回填默认库）；评测库 `evals` 承载评测语料与业务文档物理分库。检索隔离防线两层：① 调用方显式传库列表（`hybridSearchInLibraries`，SQL `kd.kb_id IN`）；② chunk↔document 的 JOIN 兜底（`document_chunk` 不冗余 kb_id，归属一致性由 JOIN 原子性保证）。**语义切换红线**：未传库列表 = 不注入（空集），原"default=全库聚合"特判已删除；Agent 绑定多库走一次联合检索替代逐文档循环。库级 embedding 绑定（库独立向量模型）依赖向量存储分离重构，见 `V2.15.0-PLAN.md`。
 
 **零改变红线**：全部新配置为 null/空即旧行为——同步派发语义不变（子 Agent 仍强制免审批、 policy 不覆盖），P8b 无绑定时不注入；`KnowledgeBaseService.search()` 全库检索语义不变。
 

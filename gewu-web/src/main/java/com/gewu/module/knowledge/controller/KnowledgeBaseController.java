@@ -33,19 +33,24 @@ public class KnowledgeBaseController {
     @PostMapping("/upload")
     public R<KnowledgeDocument> upload(
             @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "kbId", required = false) String kbId,
             Authentication auth) throws Exception {
         if (file.isEmpty()) {
             return R.error("请选择要上传的文件");
         }
         String createdBy = auth != null ? auth.getName() : "system";
-        log.info("User {} uploading document: {}", createdBy, file.getOriginalFilename());
-        KnowledgeDocument doc = knowledgeBaseService.saveDocument(file, createdBy);
+        log.info("User {} uploading document: {} (kbId={})", createdBy, file.getOriginalFilename(), kbId);
+        KnowledgeDocument doc = knowledgeBaseService.saveDocument(file, createdBy, kbId);
         return R.success("上传成功，解析进行中", doc);
     }
 
+    /**
+     * V2.14.0 R1：kbId 可选过滤（空 = 全库文档，管理视图兼容）。
+     */
     @GetMapping("/documents")
-    public R<List<KnowledgeDocument>> listDocuments() {
-        return R.success(knowledgeBaseService.listDocuments());
+    public R<List<KnowledgeDocument>> listDocuments(
+            @RequestParam(value = "kbId", required = false) String kbId) {
+        return R.success(knowledgeBaseService.listDocumentsByLibrary(kbId));
     }
 
     @GetMapping("/document/{id}")
@@ -89,12 +94,17 @@ public class KnowledgeBaseController {
     @GetMapping("/search")
     public R<List<KnowledgeSearchResult>> search(
             @RequestParam String query,
-            @RequestParam(defaultValue = "5") int topK) {
+            @RequestParam(defaultValue = "5") int topK,
+            @RequestParam(value = "kbId", required = false) String kbId) {
         if (query.isBlank()) {
             return R.error("搜索关键词不能为空");
         }
-        List<KnowledgeSearchResult> results = knowledgeBaseService.search(query, topK);
-        log.info("Search '{}' returned {} results", query, results.size());
+        // V2.14.0 R1：kbId 可选（缺省 = 默认库，向后兼容；不再支持全库检索语义）
+        String effectiveKbId = (kbId != null && !kbId.isBlank())
+                ? kbId.trim() : KnowledgeBaseService.DEFAULT_KNOWLEDGE_BASE_ID;
+        List<KnowledgeSearchResult> results =
+                knowledgeBaseService.hybridSearchInLibraries(query, List.of(effectiveKbId), topK, null);
+        log.info("Search '{}' kbId={} returned {} results", query, effectiveKbId, results.size());
         return R.success(results);
     }
 }

@@ -1116,6 +1116,30 @@
         }
       ],
       "capability": "robustness.distractor"
+    },
+    {
+      "id": "answer-isolation-cross-kb-01",
+      "category": "semantic",
+      "query": "用户上传到默认知识库的文档会进入评测知识库的检索结果吗？",
+      "referenceDoc": "格物平台多库隔离边界说明.md",
+      "expectPoints": [
+        {
+          "point": "不会跨库串扰",
+          "keywords": [
+            "不会",
+            "隔离",
+            "阻断"
+          ]
+        },
+        {
+          "point": "评测与业务文档物理分库",
+          "keywords": [
+            "评测知识库",
+            "分库"
+          ]
+        }
+      ],
+      "capability": "rag.grounding"
     }
   ]
 }

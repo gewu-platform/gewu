@@ -45,10 +45,17 @@ public class AgentConfig {
     private Integer ragTopK;
 
     /**
-     * V2.11.0 R5/T5.2：库级知识绑定（单层知识库当前仅支持 "default" = 全库文档集合）。
-     * null/空 = 未绑定，沿用既有文档级绑定/全库检索语义。
+     * V2.14.0 R1：库级知识绑定指向真实库实体（knowledge_library）。
+     * 可多选；null/空 = 未绑定（不注入知识，V2.14.0 起无全库检索语义）。
+     * "default" 即默认库业务键（V15 seed），存量配置零迁移兼容。
      */
     private java.util.List<String> knowledgeBaseIds;
+
+    /**
+     * V2.14.0 T2.1：Agent 级相似度阈值覆写（0~1，null = 走全局配置
+     * langchain4j.knowledge.similarity-threshold）。RAG 注入与库级检索统一生效。
+     */
+    private Double ragSimilarityThreshold;
 
     // ==================== V2.11.0 P2：R3 工具权限策略 ====================
 

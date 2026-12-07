@@ -2,6 +2,7 @@ package com.gewu.module.evals.service;
 
 import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import com.gewu.module.knowledge.service.KnowledgeLibraryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -31,7 +32,9 @@ public class StubAnswerGenerator implements AnswerGenerator {
     @Override
     public String generate(String query) {
         try {
-            List<KnowledgeSearchResult> hits = knowledgeBaseService.hybridSearch(query, null, 2);
+            // V2.14.0 R4：stub 回显语境同样限定评测库
+            List<KnowledgeSearchResult> hits = knowledgeBaseService.hybridSearchInLibraries(
+                    query, List.of(KnowledgeLibraryService.EVALS_LIBRARY_ID), 2, null);
             return hits.stream().map(KnowledgeSearchResult::getContent)
                     .collect(Collectors.joining("\n"));
         } catch (Exception e) {

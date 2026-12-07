@@ -35,7 +35,14 @@ public class KnowledgeRetrievalNodeHandler implements WorkflowNodeHandler {
         String query = ctx.render(node.cfgString("query"));
         int topK = node.cfgInt("topK", 3);
 
-        List<KnowledgeSearchResult> hits = knowledgeBaseService.search(query, topK);
+        // V2.14.0 R1/T1.5：多库隔离适配——config.kbIds（库业务键列表）显式选库。
+        // 缺省（null/空）= 默认库（向后兼容既有节点的隐式全库语义，V2.14.0 起即"default"库范围）。
+        List<String> kbIds = node.cfgStringList("kbIds");
+        if (kbIds == null || kbIds.isEmpty()) {
+            kbIds = List.of("default");
+        }
+        List<KnowledgeSearchResult> hits =
+                knowledgeBaseService.hybridSearchInLibraries(query, kbIds, topK, null);
         String summary = hits.stream()
                 .map(KnowledgeSearchResult::getContent)
                 .filter(c -> c != null && !c.isBlank())
