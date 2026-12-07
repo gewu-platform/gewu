@@ -56,7 +56,7 @@ public class AgentKnowledgeScopeResolver {
             scope.setDocumentIds(merge(config.getKnowledgeDocumentIds(), config.getKnowledgeBaseIds()));
             return scope;
         }
-        // 默认：无绑定 → 不注入，保持 V2.9.1 全库检索与 P8b 注入的既有语义
+        // 默认：无绑定 → 不注入（V2.14.0 起无全库检索语义，与 P8b 注入语义一致）
         return scope;
     }
 

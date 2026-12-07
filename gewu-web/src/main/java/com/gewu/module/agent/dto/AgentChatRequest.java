@@ -32,7 +32,7 @@ public class AgentChatRequest {
     /** 知识库文档 ID 列表（P8b 可选：非空时检索注入 RAG 上下文） */
     private java.util.List<Long> knowledgeDocumentIds;
 
-    /** V2.11.0 R5/T5.2：知识库 ID 列表（可选；单层知识库当前仅 "default" = 全库文档集合） */
+    /** V2.14.0：知识库业务键列表（可多选；"default" 即默认库；空 = 不注入） */
     private java.util.List<String> knowledgeBaseIds;
 
     /** RAG 检索条数（P8b 可选，默认 4） */

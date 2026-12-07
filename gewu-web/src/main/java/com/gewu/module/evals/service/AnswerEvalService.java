@@ -6,6 +6,7 @@ import com.gewu.module.evals.dto.AnswerEvalReport;
 import com.gewu.module.evals.dto.AnswerGoldenCase;
 import com.gewu.module.evals.dto.EvalReport;
 import com.gewu.module.evals.dto.ModelCompareReport;
+import com.gewu.module.knowledge.service.KnowledgeLibraryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -372,7 +373,9 @@ public class AnswerEvalService {
 
             String context;
             try {
-                context = knowledgeBaseService.hybridSearch(c.getQuery(), null, 4).stream()
+                // V2.14.0 R4：评测语境固定限定评测库（语料与用户文档物理分库）
+                context = knowledgeBaseService.hybridSearchInLibraries(
+                        c.getQuery(), List.of(KnowledgeLibraryService.EVALS_LIBRARY_ID), 4, null).stream()
                         .map(r -> "《" + r.getDocumentName() + "》：" + r.getContent())
                         .collect(java.util.stream.Collectors.joining("\n\n"));
             } catch (Exception e) {

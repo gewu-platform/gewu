@@ -3,6 +3,7 @@ package com.gewu.module.evals.service;
 import com.gewu.module.agent.service.AgentService;
 import com.gewu.module.knowledge.dto.KnowledgeSearchResult;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
+import com.gewu.module.knowledge.service.KnowledgeLibraryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,7 +44,9 @@ public class LlmAnswerGenerator implements AnswerGenerator {
     public String generate(String query) {
         String context;
         try {
-            context = knowledgeBaseService.hybridSearch(query, null, Math.max(1, ragTopK)).stream()
+            // V2.14.0 R4：评测生成语境固定限定评测库
+            context = knowledgeBaseService.hybridSearchInLibraries(
+                    query, List.of(KnowledgeLibraryService.EVALS_LIBRARY_ID), Math.max(1, ragTopK), null).stream()
                     .map(r -> "《" + r.getDocumentName() + "》：" + r.getContent())
                     .collect(Collectors.joining("\n\n"));
         } catch (Exception e) {

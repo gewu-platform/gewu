@@ -44,4 +44,22 @@ public class WorkflowNodeDef {
             return defaultValue;
         }
     }
+
+    /**
+     * V2.14.0：取配置字符串列表值（JSON 数组，如 knowledgeRetrieval 节点的 kbIds）。
+     * 非 List 值（含 null）返回 null；List 内元素逐个转字符串，空白剔除。
+     */
+    @SuppressWarnings("unchecked")
+    public java.util.List<String> cfgStringList(String key) {
+        Object v = config.get(key);
+        if (!(v instanceof java.util.List<?> list)) {
+            return null;
+        }
+        return list.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::valueOf)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
 }
