@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.memory.mapper.MemoryEntryMapper">
+
+    <!--
+      长期记忆 Mapper（V2.11.0 R4 T4.1/T4.2）
+      向量写入必须走自定义 SQL 的 CAST(... AS vector)；任何普通 BaseMapper update
+      若携带 embedding 字段都会以 varchar 发送，触发 pgvector 类型不匹配。
+    -->
+
+    <!-- 新增条目（embedding 可为 null：CAST(NULL AS vector) 合法） -->
+    <insert id="insertEntry" parameterType="com.gewu.module.memory.entity.MemoryEntry"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO memory_entry
+            (user_id, agent_id, content, category, source, session_id, embedding, embedding_status,
+             enabled, create_time, update_time)
+        VALUES
+            (#{userId}, #{agentId}, #{content}, #{category}, #{source}, #{sessionId},
+             CAST(#{embedding} AS vector), #{embeddingStatus}, #{enabled},
+             COALESCE(#{createTime}, CURRENT_TIMESTAMP), COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
+    </insert>
+
+    <!--
+      向量路：pgvector 余弦相似度 Top-K（仅 done 且 enabled 的条目）。
+      agentId=null 时只召回用户全局记忆；非 null 时全局记忆 + 该 Agent 的记忆。
+    -->
+    <select id="searchSimilarInMemory" resultType="com.gewu.module.memory.dto.MemorySearchResult">
+        SELECT id, user_id, agent_id, content, category, source, session_id, create_time, update_time,
+               1 - (embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
+        FROM memory_entry
+        WHERE user_id = #{userId} AND enabled = 1 AND embedding_status = 'done'
+        <if test="agentId == null"> AND agent_id IS NULL </if>
+        <if test="agentId != null"> AND (agent_id IS NULL OR agent_id = #{agentId}) </if>
+        AND (1 - (embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC LIMIT #{topK}
+    </select>
+
+    <!--
+      关键词路：jieba 分词后逐词 content ILIKE（OR 命中），返回命中词数 hit_count；
+      hit_count 仅作为候选因子，最终排序由 MemoryRecency 叠加时间衰减在 Java 侧完成。
+      token 来自 ChineseTokenizer（仅字母数字），不进 SQL 语法，避免注入。
+    -->
+    <select id="searchByKeyword" resultType="com.gewu.module.memory.dto.MemorySearchResult">
+        SELECT id, user_id, agent_id, content, category, source, session_id, create_time, update_time,
+               (<foreach collection="tokens" item="t" separator=" + ">
+                  (CASE WHEN content ILIKE ('%' || #{t} || '%') THEN 1 ELSE 0 END)
+                </foreach>) AS hit_count, 0.0 AS similarity
+        FROM memory_entry
+        WHERE user_id = #{userId} AND enabled = 1
+        <if test="agentId == null"> AND agent_id IS NULL </if>
+        <if test="agentId != null"> AND (agent_id IS NULL OR agent_id = #{agentId}) </if>
+        AND ( <foreach collection="tokens" item="t" separator=" OR ">
+                content ILIKE ('%' || #{t} || '%')
+              </foreach> )
+        ORDER BY hit_count DESC, update_time DESC, id DESC LIMIT #{topK}
+    </select>
+
+    <!-- 是否存在启用记忆（决定会话开始是否值得调用嵌入服务） -->
+    <select id="countEnabled" resultType="long">
+        SELECT COUNT(*) FROM memory_entry WHERE user_id = #{userId} AND enabled = 1
+    </select>
+
+    <!-- 异步重算成功：写向量 + 标 done -->
+    <update id="updateEmbedding">
+        UPDATE memory_entry SET embedding = CAST(#{embedding} AS vector),
+               embedding_status = 'done', update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <!-- 异步重算失败：标 failed（不删除条目、不阻断主流程） -->
+    <update id="markEmbeddingFailed">
+        UPDATE memory_entry SET embedding_status = 'failed', update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <!-- 修改正文/类别：重置向量状态，等待异步重算 -->
+    <update id="updateContent">
+        UPDATE memory_entry SET content = #{content}, category = #{category},
+               embedding_status = 'pending', update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <update id="updateEnabled">
+        UPDATE memory_entry SET enabled = #{enabled}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <!-- 删除并保证本人维度（返回 0 表示条目不存在或非本人） -->
+    <delete id="deleteByUser">
+        DELETE FROM memory_entry WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+
+</mapper>

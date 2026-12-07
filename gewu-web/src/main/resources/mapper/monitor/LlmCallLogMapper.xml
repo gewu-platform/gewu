@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.monitor.mapper.LlmCallLogMapper">
+
+    <!-- 今日调用次数 -->
+    <select id="countTodayCalls" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+    </select>
+
+    <!-- 今日 token 总消耗 -->
+    <select id="sumTodayTokens" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(total_tokens), 0) FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+    </select>
+
+    <!-- 今日费用 -->
+    <select id="sumTodayCost" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(cost), 0) FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+    </select>
+
+    <!-- 今日平均延迟 -->
+    <select id="avgTodayLatency" resultType="java.lang.Double">
+        SELECT COALESCE(AVG(latency), 0) FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+    </select>
+
+    <!-- 今日错误率 -->
+    <select id="todayErrorRate" resultType="java.lang.Double">
+        SELECT COALESCE(SUM(CASE WHEN status = 'error' OR status = 'timeout' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 0)
+        FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+    </select>
+
+    <!-- 模型使用排行（今日） -->
+    <select id="modelUsageToday" resultType="com.gewu.module.monitor.dto.ModelUsageView">
+        SELECT model_name AS modelName, COUNT(*) AS callCount,
+               COALESCE(SUM(total_tokens), 0) AS totalTokens,
+               COALESCE(SUM(cost), 0) AS totalCost
+        FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+        GROUP BY model_name ORDER BY callCount DESC
+    </select>
+
+    <!-- 24小时调用分布（今日） -->
+    <select id="hourlyDistributionToday" resultType="com.gewu.module.monitor.dto.HourlyStatView">
+        SELECT CAST(EXTRACT(HOUR FROM create_time) AS INTEGER) AS "hour", COUNT(*) AS callCount,
+               COALESCE(AVG(latency), 0) AS avgLatency
+        FROM llm_call_log WHERE create_time &gt;= #{startOfDay}
+        GROUP BY EXTRACT(HOUR FROM create_time) ORDER BY "hour"
+    </select>
+
+    <!-- T6 用量报表：按天聚合（近 N 天） -->
+    <select id="usageByDay" resultType="com.gewu.module.monitor.dto.UsageReportView">
+        SELECT TO_CHAR(create_time, 'YYYY-MM-DD') AS groupKey, COUNT(*) AS callCount,
+               COALESCE(SUM(prompt_tokens), 0) AS inputTokens,
+               COALESCE(SUM(completion_tokens), 0) AS outputTokens,
+               COALESCE(SUM(total_tokens), 0) AS totalTokens,
+               COALESCE(SUM(cost), 0) AS totalCost
+        FROM llm_call_log WHERE create_time &gt;= #{start} AND create_time &lt; #{end}
+        GROUP BY TO_CHAR(create_time, 'YYYY-MM-DD') ORDER BY groupKey
+    </select>
+
+    <!-- T6 用量报表：按用户聚合（llm_call_log.user_id，null 归为未知） -->
+    <select id="usageByUser" resultType="com.gewu.module.monitor.dto.UsageReportView">
+        SELECT COALESCE(CAST(user_id AS VARCHAR), 'unknown') AS groupKey,
+               MAX(u.username) AS label, COUNT(*) AS callCount,
+               COALESCE(SUM(l.prompt_tokens), 0) AS inputTokens,
+               COALESCE(SUM(l.completion_tokens), 0) AS outputTokens,
+               COALESCE(SUM(l.total_tokens), 0) AS totalTokens,
+               COALESCE(SUM(l.cost), 0) AS totalCost
+        FROM llm_call_log l LEFT JOIN sys_user u ON u.id = l.user_id
+        WHERE l.create_time &gt;= #{start} AND l.create_time &lt; #{end}
+        GROUP BY COALESCE(CAST(user_id AS VARCHAR), 'unknown') ORDER BY totalTokens DESC
+    </select>
+
+    <!--
+      T6 用量报表：按 Agent 聚合（template_name：agent:{agentId} / agent-smart /
+      其他为普通 chat 模板）
+    -->
+    <select id="usageByAgent" resultType="com.gewu.module.monitor.dto.UsageReportView">
+        SELECT template_name AS groupKey, NULL AS label, COUNT(*) AS callCount,
+               COALESCE(SUM(prompt_tokens), 0) AS inputTokens,
+               COALESCE(SUM(completion_tokens), 0) AS outputTokens,
+               COALESCE(SUM(total_tokens), 0) AS totalTokens,
+               COALESCE(SUM(cost), 0) AS totalCost
+        FROM llm_call_log WHERE create_time &gt;= #{start} AND create_time &lt; #{end}
+        GROUP BY template_name ORDER BY totalTokens DESC
+    </select>
+
+    <!-- T6 配额：用户当日已用 tokens -->
+    <select id="sumUserTokensOfDay" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(total_tokens), 0) FROM llm_call_log
+        WHERE user_id = #{userId} AND create_time &gt;= #{startOfDay}
+    </select>
+
+</mapper>

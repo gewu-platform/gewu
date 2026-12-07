@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.knowledge.mapper.DocumentChunkVectorMapper">
+
+    <!--
+      文档分块向量 Mapper（V2.15.0 R1）
+      embedding 列在 SQL 内显式 CAST(... AS vector)，调用方传入 pgvector 文本形式 "[0.1,-0.2,...]"。
+
+      ⚠️ T1.3 索引红线：检索 SQL 必须显式携带 dimension = ? 谓词——分维度部分 HNSW 索引
+      仅在计划器能证明查询谓词蕴含索引谓词时才被使用，否则静默退化为顺序扫描。
+      全局默认组同时查 model_id IN ('global-default','legacy-global') 以兼容 V16 搬移的存量向量。
+    -->
+
+    <insert id="insertVector" parameterType="com.gewu.module.knowledge.entity.DocumentChunkVector"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO document_chunk_vector
+            (chunk_id, library_id, embedding, dimension, model_id, create_time, update_time)
+        VALUES
+            (#{chunkId}, #{libraryId}, CAST(#{embedding} AS vector), #{dimension}, #{modelId},
+             COALESCE(#{createTime}, CURRENT_TIMESTAMP), COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
+    </insert>
+
+    <!-- 多库联合向量检索：library_id + kd.kb_id 双层归属过滤 + dimension 索引谓词 + model_id 同源过滤 -->
+    <select id="searchSimilarInLibraries" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
+               v.model_id AS model_id,
+               v.dimension AS dimension
+        FROM document_chunk_vector v
+        JOIN document_chunk dc ON dc.id = v.chunk_id
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND v.dimension = #{dimension}
+          AND v.model_id IN
+          <foreach collection="modelIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
+          AND v.library_id IN
+          <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
+          AND kd.kb_id IN
+          <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
+          AND (1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY v.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+        LIMIT #{topK}
+    </select>
+
+    <!-- 单文档向量检索（Agent 文档级绑定）：与多库检索同构，增加 document_id 精确过滤 -->
+    <select id="searchSimilarInDocument" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
+               v.model_id AS model_id,
+               v.dimension AS dimension
+        FROM document_chunk_vector v
+        JOIN document_chunk dc ON dc.id = v.chunk_id
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND dc.document_id = #{documentId}
+          AND v.dimension = #{dimension}
+          AND v.model_id IN
+          <foreach collection="modelIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
+          AND (1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY v.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+        LIMIT #{topK}
+    </select>
+
+    <!-- T4.3 维度前置拦截：指定模型在库内已生成的向量维度（区分新旧模型，换模型维度不同是正常的） -->
+    <select id="selectDistinctDimensionsByModel" resultType="java.lang.Integer">
+        SELECT DISTINCT dimension FROM document_chunk_vector
+        WHERE library_id = #{libraryId} AND model_id = #{modelId}
+    </select>
+
+    <!-- T4.3：库内全部现存向量维度清单 -->
+    <select id="selectDistinctDimensions" resultType="java.lang.Integer">
+        SELECT DISTINCT dimension FROM document_chunk_vector WHERE library_id = #{libraryId}
+    </select>
+
+    <!-- T2.4 进度可查：库内各模型向量行数 -->
+    <select id="countByModel" resultType="java.util.Map">
+        SELECT model_id, COUNT(*) AS count
+        FROM document_chunk_vector
+        WHERE library_id = #{libraryId}
+        GROUP BY model_id
+    </select>
+
+    <!-- T4.2 重嵌入清旧：库级别（整库完成后清非目标模型行） -->
+    <delete id="deleteByLibraryAndModel">
+        DELETE FROM document_chunk_vector
+        WHERE library_id = #{libraryId} AND model_id = #{modelId}
+    </delete>
+
+    <!-- T4.2 重嵌入清旧：文档级别（单文档重嵌入前清旧向量行） -->
+    <delete id="deleteByDocumentId">
+        DELETE FROM document_chunk_vector v USING document_chunk dc
+        WHERE v.chunk_id = dc.id AND dc.document_id = #{documentId}
+    </delete>
+
+    <!-- T2.4：文档内按模型统计向量行数（写完新向量后定位旧模型行） -->
+    <select id="countByDocument" resultType="java.util.Map">
+        SELECT v.model_id AS model_id, COUNT(*) AS count
+        FROM document_chunk_vector v
+        JOIN document_chunk dc ON dc.id = v.chunk_id
+        WHERE dc.document_id = #{documentId}
+        GROUP BY v.model_id
+    </select>
+
+    <!-- T2.4：删除文档内指定模型的向量行（新向量写完后清旧，非目标模型才清） -->
+    <delete id="deleteByDocumentAndModel">
+        DELETE FROM document_chunk_vector v USING document_chunk dc
+        WHERE v.chunk_id = dc.id AND dc.document_id = #{documentId} AND v.model_id = #{modelId}
+    </delete>
+
+</mapper>

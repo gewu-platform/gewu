@@ -29,6 +29,8 @@ public class KnowledgeBaseController {
 
     private final KnowledgeBaseService knowledgeBaseService;
     private final ChunkTokenReindexService chunkTokenReindexService;
+    /** V2.15.0 R4：库级重嵌入（换模型）后台服务 */
+    private final com.gewu.module.knowledge.service.LibraryReEmbeddingService reEmbeddingService;
 
     @PostMapping("/upload")
     public R<KnowledgeDocument> upload(
@@ -89,6 +91,51 @@ public class KnowledgeBaseController {
         log.info("reindex-tokens triggered: alreadyRunning={}, pending={}",
                 alreadyRunning, data.get("pending"));
         return R.success(alreadyRunning ? "重索引任务已在运行中，请稍后" : "重索引任务已启动", data);
+    }
+
+    /**
+     * V2.15.0 R4/T2.4：库切换向量模型 → 触发整库重嵌入（仅 ROLE_ADMIN）。
+     *
+     * <p>前置校验（T4.3）：维度失配拦截 + 模型有效性；库未绑定库级模型时拒绝
+     * （全局默认模型切换走既有文档化方案）。承诺口径：非原子切换、进度可查——
+     * 重嵌入期间旧模型向量照常可检索（model_id 行级共存）。</p>
+     *
+     * <p>targetModelId 规范与向量行 model_id 一致：provider:{id}（库级绑定）。</p>
+     */
+    @PostMapping("/libraries/{kbId}/reembed")
+    public R<Map<String, Object>> reembedLibrary(@PathVariable String kbId) {
+        com.gewu.module.knowledge.entity.KnowledgeLibrary lib =
+                reEmbeddingService.getLibrary(kbId);
+        if (lib == null) {
+            return R.error("知识库不存在: " + kbId);
+        }
+        if (lib.getEmbeddingProviderId() == null) {
+            return R.error("该库未绑定库级向量模型，重嵌入不适用（全局默认模型切换见 docs/V1.0-PLAN.md 文档化方案）");
+        }
+        String targetModelId = "provider:" + lib.getEmbeddingProviderId();
+        String violation = reEmbeddingService.precheckDimensionMismatch(kbId);
+        if (violation != null) {
+            return R.error(violation);
+        }
+        boolean alreadyRunning = reEmbeddingService.isRunning();
+        if (!alreadyRunning) {
+            reEmbeddingService.reEmbedLibraryAsync(kbId, targetModelId);
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("alreadyRunning", alreadyRunning);
+        data.put("targetModelId", targetModelId);
+        data.put("progress", reEmbeddingService.progress(kbId));
+        log.info("reembed triggered: kbId={} targetModelId={} alreadyRunning={}",
+                kbId, targetModelId, alreadyRunning);
+        return R.success(alreadyRunning ? "重嵌入任务已在运行中，请稍后" : "整库重嵌入任务已启动", data);
+    }
+
+    /**
+     * V2.15.0 R4/T2.4：重嵌入进度查询（各模型向量行数，进度可查承诺的观测面）。
+     */
+    @GetMapping("/libraries/{kbId}/reembed/progress")
+    public R<List<Map<String, Object>>> reembedProgress(@PathVariable String kbId) {
+        return R.success(reEmbeddingService.progress(kbId));
     }
 
     @GetMapping("/search")

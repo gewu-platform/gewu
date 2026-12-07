@@ -4,21 +4,15 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.gewu.module.chat.entity.TokenUsage;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 
 /**
  * Token 使用统计 Mapper
+ *
+ * <p>SQL 统一收敛在 {@code resources/mapper/chat/TokenUsageMapper.xml}（阿里 Java 规范）。</p>
  */
 @Mapper
 public interface TokenUsageMapper extends BaseMapper<TokenUsage> {
 
-    /**
-     * 会话级统计（input/output/total 求和 + 成本求和）
-     */
-    @Select("SELECT COALESCE(SUM(input_tokens),0) AS input_tokens, " +
-            "COALESCE(SUM(output_tokens),0) AS output_tokens, " +
-            "COALESCE(SUM(total_tokens),0) AS total_tokens, " +
-            "COALESCE(SUM(cost),0) AS cost " +
-            "FROM token_usage WHERE session_id = #{sessionId}")
+    /** 会话级统计（input/output/total 求和 + 成本求和） */
     TokenUsage statsBySessionId(@Param("sessionId") String sessionId);
 }

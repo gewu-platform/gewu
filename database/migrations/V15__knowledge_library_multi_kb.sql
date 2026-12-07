@@ -21,7 +21,17 @@ CREATE TABLE IF NOT EXISTS knowledge_library (
 COMMENT ON TABLE knowledge_library IS '知识库实体表 - 多库隔离（V2.14.0）：文档归属与检索过滤的一等实体';
 COMMENT ON COLUMN knowledge_library.id IS '库业务键：seed 固定键 default（默认库）/ evals（评测库），用户建库为 UUID';
 
--- 2) 文档挂库：存量回填默认库
+-- 2) seed 先行（⚠️ 实施校准 2026-12-08 冒烟修复：FK 校验依赖 'default' 行存在，
+--    原顺序 seed 在 ADD CONSTRAINT 之后，全新库上存量文档回填 'default' 后加 FK 必然违反约束）
+INSERT INTO knowledge_library (id, name, description, is_default, created_by)
+SELECT 'default', '默认知识库', '系统默认知识库（V2.14.0 seed）：承接存量文档与未指定库的上传', 1, 'system'
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'default');
+
+INSERT INTO knowledge_library (id, name, description, is_default, created_by)
+SELECT 'evals', '评测知识库', '评测体系专用（V2.14.0 R4）：database/evals/corpus 语料导入，检索评测/回答评测/judge 语境固定限定本库', 0, 'system'
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'evals');
+
+-- 3) 文档挂库：存量回填默认库
 ALTER TABLE knowledge_document ADD COLUMN IF NOT EXISTS kb_id TEXT;
 UPDATE knowledge_document SET kb_id = 'default' WHERE kb_id IS NULL;
 -- 存量数据回填完成后再加 NOT NULL + 外键（幂等：重复执行时列已存在且已回填）
@@ -31,13 +41,3 @@ ALTER TABLE knowledge_document ADD CONSTRAINT fk_knowledge_document_library
     FOREIGN KEY (kb_id) REFERENCES knowledge_library(id);
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_document_kb_id ON knowledge_document(kb_id);
-
--- 3) seed 默认库（承接全部存量文档，is_default 保护不可删）
-INSERT INTO knowledge_library (id, name, description, is_default, created_by)
-SELECT 'default', '默认知识库', '系统默认知识库（V2.14.0 seed）：承接存量文档与未指定库的上传', 1, 'system'
-WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'default');
-
--- 4) seed 评测库（V2.14.0 R4：评测语料与用户文档物理分库，消除评测基线被用户文档污染）
-INSERT INTO knowledge_library (id, name, description, is_default, created_by)
-SELECT 'evals', '评测知识库', '评测体系专用（V2.14.0 R4）：database/evals/corpus 语料导入，检索评测/回答评测/judge 语境固定限定本库', 0, 'system'
-WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'evals');

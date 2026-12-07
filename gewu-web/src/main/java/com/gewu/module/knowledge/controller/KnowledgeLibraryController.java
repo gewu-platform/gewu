@@ -31,16 +31,29 @@ public class KnowledgeLibraryController {
     public static class LibrarySaveRequest {
         private String name;
         private String description;
+        /** V2.15.0 R2：库级向量模型（llm_provider embedding 行 id）；null = 全局默认/保持原值 */
+        private Long embeddingProviderId;
     }
 
     @PostMapping
     public R<KnowledgeLibrary> create(@RequestBody LibrarySaveRequest req, Authentication auth) {
         try {
             String createdBy = auth != null ? auth.getName() : "system";
-            return R.success(libraryService.createLibrary(req.getName(), req.getDescription(), createdBy));
+            return R.success(libraryService.createLibrary(req.getName(), req.getDescription(), createdBy,
+                    req.getEmbeddingProviderId()));
         } catch (IllegalArgumentException e) {
             return R.error(e.getMessage());
         }
+    }
+
+    /**
+     * V2.15.0 R2/T2.1：可选向量模型候选（llm_provider embedding 行，建库/编辑表单下拉源）。
+     * 复用既有 /api/settings/providers（ADMIN）亦可，但建库人可能非管理员——本端点只回
+     * id/name/modelName/dimension 掩码字段，不含任何密钥信息。
+     */
+    @GetMapping("/embedding-providers")
+    public R<List<Map<String, Object>>> embeddingProviders() {
+        return R.success(libraryService.listEmbeddingProviders());
     }
 
     @GetMapping("/list")
@@ -63,7 +76,18 @@ public class KnowledgeLibraryController {
     @PutMapping("/{id}")
     public R<KnowledgeLibrary> update(@PathVariable String id, @RequestBody LibrarySaveRequest req) {
         try {
-            return R.success(libraryService.updateLibrary(id, req.getName(), req.getDescription()));
+            return R.success(libraryService.updateLibrary(id, req.getName(), req.getDescription(),
+                    req.getEmbeddingProviderId()));
+        } catch (IllegalArgumentException e) {
+            return R.error(e.getMessage());
+        }
+    }
+
+    /** V2.15.0 R2：清空库级向量模型绑定（回退全局默认） */
+    @PostMapping("/{id}/clear-embedding")
+    public R<KnowledgeLibrary> clearEmbedding(@PathVariable String id) {
+        try {
+            return R.success(libraryService.clearEmbeddingProvider(id));
         } catch (IllegalArgumentException e) {
             return R.error(e.getMessage());
         }

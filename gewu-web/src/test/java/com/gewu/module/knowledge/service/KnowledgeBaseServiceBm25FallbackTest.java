@@ -39,7 +39,7 @@ class KnowledgeBaseServiceBm25FallbackTest {
     @BeforeEach
     void setUp() {
         // V2.14.0：构造器新增 libraryMapper（第 4 位）；rerankService 为第 6 位
-        service = new KnowledgeBaseService(null, chunkMapper, null, null, null, null);
+        service = new KnowledgeBaseService(null, chunkMapper, null, null, null, null, null);
         ReflectionTestUtils.setField(service, "bm25OrFallback", true);
     }
 

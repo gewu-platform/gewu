@@ -184,20 +184,26 @@
 | GET | `/documents?kbId=` | 文档列表（V2.14.0 起可按库过滤，缺省=全库管理视图；`status`：0=解析中 1=失败 2=已索引） |
 | GET | `/document/{id}` | 详情 |
 | DELETE | `/document/{id}` | 删除（级联清向量） |
-| GET | `/search?query=&topK=&kbId=` | 混合检索（V2.14.0 R1：kbId 可选，缺省=默认库；不再支持全库检索语义；相似度阈值默认 0.3） |
+| GET | `/search?query=&topK=&kbId=` | 混合检索（V2.14.0 R1：kbId 可选，缺省=默认库；不再支持全库检索语义；相似度阈值默认 0.3。V2.15.0 起向量路按库的向量模型分组，命中结果附 `modelId`/`dimension` 可观测字段） |
 | POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
+| POST | `/libraries/{kbId}/reembed` | **V2.15.0 R4/T2.4** 库切换向量模型 → 触发整库重嵌入（仅 ROLE_ADMIN）：前置维度失配拦截（T4.3），非原子切换、进度可查（重嵌入期间旧模型向量照常可检索，model_id 行级共存）；返回 `{alreadyRunning, targetModelId, progress}` |
+| GET | `/libraries/{kbId}/reembed/progress` | **V2.15.0 R4** 重嵌入进度查询（仅 ROLE_ADMIN）：库内各模型向量行数 |
 
 ## 知识库实体（/api/knowledgeLibrary，V2.14.0 R3）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `` | 建库（`name` 必填唯一，`description` 可选；id 生成 UUID 业务键） |
+| POST | `` | 建库（`name` 必填唯一，`description` 可选；`embeddingProviderId` 可选 = 库级向量模型 id，null=全局默认（V2.15.0 R2）；id 生成 UUID 业务键） |
 | GET | `/list` | 库列表（默认库置顶，created_time 升序） |
+| GET | `/embedding-providers` | **V2.15.0 R2** 可选向量模型候选（llm_provider embedding 行，建库/编辑表单下拉源；仅 id/name/modelName/dimension/isActive 字段，不含任何密钥信息） |
 | GET | `/{id}` | 详情（含 `documentCount` 已索引文档数） |
-| PUT | `/{id}` | 更新（改 `name`/`description`；name 唯一性校验） |
+| PUT | `/{id}` | 更新（改 `name`/`description`/`embeddingProviderId`；name 唯一性校验；`embeddingProviderId` 传 null = 保持原值，非空校验供应商存在且 type=embedding） |
+| POST | `/{id}/clear-embedding` | **V2.15.0 R2** 清空库级向量模型绑定（回退全局默认；显式 set null，PUT 传 null 是保持原值语义） |
 | DELETE | `/{id}` | **级联软删**：库 + 库内全部文档标记 deleted=1（chunk 与 MinIO 对象不动）；返回 `{removedDocuments}`。默认库（`is_default=1`）与评测库（`evals`）删除拒绝 |
 
 > 库实体为多库隔离的一等对象（V2.14.0 R1）：检索显式按库过滤，未传库列表=不注入。Agent `config.knowledgeBaseIds` 指向库业务键，可多选（`"default"` 即默认库，存量配置零迁移）。
+>
+> **V2.15.0 R2 库级向量模型**：库可绑定独立 embedding 供应商（`embedding_provider_id`，可空=全局默认）；向量统一存独立向量表 `document_chunk_vector`（多维度/多模型并存，model_id 行级标记；全局默认组检索同时接纳 `legacy-global` 迁移存量向量，防旧向量不可召回）。检索向量路按库的向量模型分组——同模型多库只 embed 一次（T3.2），绝对阈值按组独立施加不跨组直比（T3.3）；库级模型失效时该库向量路降级空集、BM25 照常（T4.1）。切换向量模型 → `POST /api/knowledge/libraries/{kbId}/reembed` 整库重嵌入（非原子、进度可查）。
 
 > 解析为异步：上传后轮询 `/documents` 至 `status=2` 再可用于 RAG 绑定。embedding 模型切换后存量文档需重建索引（v1.0 文档化方案，见 `docs/V1.0-PLAN.md`）。
 
