@@ -162,7 +162,33 @@ CREATE INDEX IF NOT EXISTS idx_token_usage_message_id ON token_usage(message_id)
 CREATE INDEX IF NOT EXISTS idx_token_usage_run_id ON token_usage(run_id);
 
 -- ==========================================
--- 7. 知识库文档表 (knowledge_document)（P4）
+-- 6.5 知识库实体表 (knowledge_library)（V2.14.0 R1：多库隔离）
+-- ==========================================
+CREATE TABLE IF NOT EXISTS knowledge_library (
+    id          TEXT            PRIMARY KEY,
+    name        VARCHAR(100)    NOT NULL,
+    description TEXT,
+    is_default  SMALLINT        NOT NULL DEFAULT 0,
+    created_by  VARCHAR(50)     DEFAULT 'system',
+    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    deleted     SMALLINT        NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE knowledge_library IS '知识库实体表 - 多库隔离（V2.14.0）：文档归属与检索过滤的一等实体';
+COMMENT ON COLUMN knowledge_library.id IS '库业务键：seed 固定键 default（默认库）/ evals（评测库），用户建库为 UUID';
+
+-- seed 默认库（承接存量文档与未指定库的上传，is_default 保护不可删）
+INSERT INTO knowledge_library (id, name, description, is_default, created_by)
+SELECT 'default', '默认知识库', '系统默认知识库（V2.14.0 seed）：承接存量文档与未指定库的上传', 1, 'system'
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'default');
+
+-- seed 评测库（V2.14.0 R4：评测语料与用户文档物理分库）
+INSERT INTO knowledge_library (id, name, description, is_default, created_by)
+SELECT 'evals', '评测知识库', '评测体系专用（V2.14.0 R4）：database/evals/corpus 语料导入，检索评测/回答评测/judge 语境固定限定本库', 0, 'system'
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_library WHERE id = 'evals');
+
+-- ==========================================
+-- 7. 知识库文档表 (knowledge_document)（P4；V2.14.0 增 kb_id 挂库）
 -- ==========================================
 CREATE TABLE IF NOT EXISTS knowledge_document (
     id          BIGSERIAL       PRIMARY KEY,
@@ -175,14 +201,17 @@ CREATE TABLE IF NOT EXISTS knowledge_document (
     status      SMALLINT        DEFAULT 0,
     created_by  VARCHAR(50)     DEFAULT 'system',
     error_msg   VARCHAR(1000)   DEFAULT NULL,
+    kb_id       TEXT            NOT NULL DEFAULT 'default' REFERENCES knowledge_library(id),
     create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
     update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
     deleted     SMALLINT        DEFAULT 0
 );
-COMMENT ON TABLE knowledge_document IS '知识库文档表 - 上传的文档元数据与解析状态';
+COMMENT ON TABLE knowledge_document IS '知识库文档表 - 上传的文档元数据与解析状态（V2.14.0 起 kb_id 挂库）';
+COMMENT ON COLUMN knowledge_document.kb_id IS '所属知识库（V2.14.0 R1）：检索显式按库过滤，未传库列表=不注入';
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_document_status ON knowledge_document(status);
 CREATE INDEX IF NOT EXISTS idx_knowledge_document_deleted ON knowledge_document(deleted);
+CREATE INDEX IF NOT EXISTS idx_knowledge_document_kb_id ON knowledge_document(kb_id);
 
 -- ==========================================
 -- 8. 文档分块表 (document_chunk)（P4，pgvector 向量）

@@ -39,7 +39,7 @@ $headers = @{ Authorization = "Bearer $token" }
 Write-Host "[bootstrap] 登录成功"
 
 # ---------- 1) 清点在库语料 ----------
-$docs = (Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/knowledge/documents" -Headers $headers).data
+$docs = (Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/knowledge/documents?kbId=evals" -Headers $headers).data
 $indexed = @{}
 foreach ($d in $docs) {
     if ($d.status -eq 2) { $indexed[$d.fileName] = $d.id }
@@ -55,9 +55,11 @@ foreach ($f in $corpusFiles) {
         continue
     }
     Write-Host "[bootstrap] 上传: $($f.Name)"
+    # V2.14.0 R4：语料一律上传至评测知识库（kb_id=evals，与用户文档物理分库）
     curl.exe -s -X POST "$BaseUrl/api/knowledge/upload" `
         -H "Authorization: Bearer $token" `
-        -F "file=@$($f.FullName);type=text/markdown" | Out-Null
+        -F "file=@$($f.FullName);type=text/markdown" `
+        -F "kbId=evals" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "上传失败: $($f.Name)" }
     $uploaded++
 }
@@ -66,7 +68,7 @@ if ($uploaded -gt 0) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ($true) {
         Start-Sleep -Seconds 5
-        $docs = (Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/knowledge/documents" -Headers $headers).data
+        $docs = (Invoke-RestMethod -Method Get -Uri "$BaseUrl/api/knowledge/documents?kbId=evals" -Headers $headers).data
         $pending = @()
         foreach ($f in $corpusFiles) {
             $row = $docs | Where-Object { $_.fileName -eq $f.Name } | Select-Object -First 1

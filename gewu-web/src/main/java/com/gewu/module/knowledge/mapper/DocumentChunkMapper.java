@@ -126,7 +126,7 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
      * 格式为「词1&amp;词2&amp;词3」，避免外部输入直接进入 SQL 语法。</p>
      *
      * @param queryTokens to_tsquery('simple', ...) 表达式
-     * @param documentId  为 null 时全库检索，否则限定单文档
+     * @param documentId  为 null 时检索当前库范围（V2.14.0 起无跨库全库语义），否则限定单文档
      * @param topK        返回条数
      */
     @Select({
@@ -153,4 +153,59 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
     List<KnowledgeSearchResult> searchBm25(@Param("queryTokens") String queryTokens,
                                            @Param("documentId") Long documentId,
                                            @Param("topK") int topK);
+
+    /**
+     * V2.14.0 R1/T1.4：限定库列表的相似度检索（多库隔离主入口）。
+     * 与 searchSimilar 同构，增加 kd.kb_id IN 过滤——JOIN 兜底保证 chunk 只能命中
+     * 其所属文档所在库；kbIds 为空时调用方应直接返回空集（不查库）。
+     */
+    @Select({
+            "<script>",
+            "SELECT dc.id AS chunk_id, ",
+            "       dc.document_id AS document_id, ",
+            "       dc.chunk_index AS chunk_index, ",
+            "       dc.content AS content, ",
+            "       kd.file_name AS document_name, ",
+            "       1 - (dc.embedding <=> CAST(#{queryVec} AS vector)) AS similarity ",
+            "FROM document_chunk dc ",
+            "JOIN knowledge_document kd ON kd.id = dc.document_id ",
+            "WHERE kd.deleted = 0 ",
+            "  AND kd.kb_id IN ",
+            "  <foreach collection='kbIds' item='kb' open='(' separator=',' close=')'>#{kb}</foreach> ",
+            "  AND (1 - (dc.embedding <=> CAST(#{queryVec} AS vector))) >= #{threshold} ",
+            "ORDER BY dc.embedding <=> CAST(#{queryVec} AS vector) ASC ",
+            "LIMIT #{topK}",
+            "</script>"
+    })
+    List<KnowledgeSearchResult> searchSimilarInLibraries(@Param("queryVec") String queryVec,
+                                                         @Param("kbIds") java.util.List<String> kbIds,
+                                                         @Param("threshold") double threshold,
+                                                         @Param("topK") int topK);
+
+    /**
+     * V2.14.0 R1/T1.4：限定库列表的 BM25 关键词召回（与 searchBm25 同构 + kb_id IN）。
+     */
+    @Select({
+            "<script>",
+            "SELECT dc.id AS chunk_id, ",
+            "       dc.document_id AS document_id, ",
+            "       dc.chunk_index AS chunk_index, ",
+            "       dc.content AS content, ",
+            "       kd.file_name AS document_name, ",
+            "       ts_rank_cd(to_tsvector('simple', dc.content_tokens), ",
+            "                  to_tsquery('simple', #{queryTokens})) AS similarity ",
+            "FROM document_chunk dc ",
+            "JOIN knowledge_document kd ON kd.id = dc.document_id ",
+            "WHERE kd.deleted = 0 ",
+            "  AND dc.content_tokens IS NOT NULL ",
+            "  AND kd.kb_id IN ",
+            "  <foreach collection='kbIds' item='kb' open='(' separator=',' close=')'>#{kb}</foreach> ",
+            "  AND to_tsvector('simple', dc.content_tokens) @@ to_tsquery('simple', #{queryTokens}) ",
+            "ORDER BY similarity DESC, dc.id ASC ",
+            "LIMIT #{topK}",
+            "</script>"
+    })
+    List<KnowledgeSearchResult> searchBm25InLibraries(@Param("queryTokens") String queryTokens,
+                                                      @Param("kbIds") java.util.List<String> kbIds,
+                                                      @Param("topK") int topK);
 }

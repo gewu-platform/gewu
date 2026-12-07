@@ -1300,6 +1300,18 @@
           "contentDigest": "506dd952622917c3"
         }
       ]
+    },
+    {
+      "id": "isolation-cross-kb-01",
+      "category": "semantic",
+      "query": "多库隔离边界与跨库检索阻断",
+      "topK": 4,
+      "expect": [
+        {
+          "docName": "格物平台多库隔离边界说明.md",
+          "contentDigest": "8aed02894b748cf7"
+        }
+      ]
     }
   ]
 }
