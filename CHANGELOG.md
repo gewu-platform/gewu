@@ -5,7 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v2.14.0] - 2026-12-07
+
+### Added
+- **知识库多库隔离（V2.14.0 R1/R3）**：新表 `knowledge_library`（id TEXT 业务键：seed `default`/`evals`，用户建库 UUID）+ `knowledge_document.kb_id`（NOT NULL+FK，V15 存量回填默认库）；库生命周期端点 `/api/knowledgeLibrary`（CRUD + 级联软删，默认库/评测库删除保护）
+- **多库检索主入口**：`hybridSearchInLibraries(query, kbIds, topK, thresholdOverride)` + Mapper `searchSimilarInLibraries`/`searchBm25InLibraries`（`kd.kb_id IN`，JOIN 兜底）；Agent 库级绑定多库时一次联合检索替代逐文档循环
+- **Agent 绑定语义强化（R2）**：`config.knowledgeBaseIds` 指向真实库实体可多选；`config.ragSimilarityThreshold`（Agent 级相似度阈值，null=全局）；`resolveModel` 绑定模型失效回退激活模型+WARN 告警（原硬断裂消除）
+- **评测资产分库（R4）**：V15 seed 评测库 `evals`；bootstrap_corpus.ps1 清点/上传/轮询三处限定评测库；evals 五个检索点走库级检索；黄金集新增跨库不串 case（retrieval 109 / answer 53 条，新语料《格物平台多库隔离边界说明.md》）
+
+### Changed
+- **语义切换红线**：检索不再支持"全库检索"——未传库列表 = 不注入（空集）；`"default"` 特判/全库聚合逻辑删除；工作流 knowledgeRetrieval 节点新增 `config.kbIds`（缺省=默认库）
+- WorkflowNodeDef 新增 `cfgStringList`（kbIds JSON 数组读取）
+
+### Docs
+- API.md：知识库实体端点表 + search/upload/documents kbId 参数
+- ARCHITECTURE.md：多库组织结构段（V2.14.0 落地口径 + V2.15.0 指针）
+- DEPLOY.md：V15 迁移小节（存量语料库迁移指引）
+- docs/plan/V2.14.0-PLAN.md（十问拷问共识方案）/ V2.15.0-PLAN.md（向量存储分离立项）/ ROADMAP 取舍表 4 行增补
+
+### Test
+- 全量回归 313/313（基线 311 + 新增 KnowledgeLibraryServiceTest 6 / ResolveLibraryDocumentIdsTest 4 / ResolveModelFallbackTest 3）
+
 
 ### Fixed
 - **插件安装语义**：由「连接成功才登记」改为「登记 + 尽力连接」，占位端点不再阻塞安装；返回 `connected` 标记供前端区分提示

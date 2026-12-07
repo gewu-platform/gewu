@@ -529,9 +529,19 @@ Successfully applied 1 migration to schema "public", now at version v3
 # 二次启动：Schema "public" is up to date. No migration necessary.
 ```
 
+### 知识库多库隔离迁移（V2.14.0，V15）
+
+> V15 迁移幂等（`ADD COLUMN IF NOT EXISTS` + `WHERE NOT EXISTS` seed），升级自动生效，无需人工干预。
+
+- 新表 `knowledge_library`（库实体，id 为 TEXT 业务键）+ `knowledge_document.kb_id`（NOT NULL + FK）
+- **存量回填**：全部未删除文档 `kb_id='default'`；seed 两个固定库——默认库 `default`（is_default=1，删除保护）与评测库 `evals`
+- **行为变更**：检索不再支持"全库检索"语义——未显式传库列表 = 不注入（空集）；`/api/knowledge/search` 缺省 `kbId=默认库`；评测语料经 `bootstrap_corpus.ps1` 上传至 `evals` 库（与业务文档物理分库）
+- 工作流 `knowledgeRetrieval` 节点新增 `config.kbIds`（库业务键数组，缺省=默认库）；Agent `config.knowledgeBaseIds` 指向库业务键可多选，存量 `"default"` 零迁移兼容
+
 ### 检索评测与发布门禁（V2.12.0 R1）
 
 > 检索质量评测集 + 回归门禁。语料/评测集/基线随仓维护在 `database/evals/`（详见 `database/evals/README.md`）。
+> **V2.14.0 起语料一律导入评测库 `evals`**（bootstrap 脚本已内置 `-F kbId=evals`）；存量库升级时若语料仍挂默认库，需人工执行 `UPDATE knowledge_document SET kb_id='evals' WHERE file_name IN (语料文件名列表)` 后再跑门禁。
 
 ### 模型 maxTokens（V2.13.1）
 
