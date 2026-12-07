@@ -43,21 +43,31 @@ CREATE INDEX IF NOT EXISTS idx_chunk_vector_model ON document_chunk_vector(model
 
 -- 3) 分维度部分 HNSW 索引：按库内实际出现的维度逐个建（幂等：已存在跳过）。
 --    检索 SQL 必须显式携带 dimension = ? 谓词，否则计划器无法证明谓词蕴含、索引失效。
+--    ⚠️ 实施校准（2026-12-08 Docker 冒烟修复）：FOR-IN 游标在目标表上未关闭时，
+--    同会话 CREATE INDEX 同一张表报 "being used by active queries in this session"——
+--    先把维度收集进数组（游标随即关闭），再逐个建索引。
+--    ⚠️ 实施校准 2（2026-12-08 Docker 冒烟修复）：pgvector HNSW 要求列有固定维度 typmod，
+--    而本表 embedding 刻意无固定维度（多维度并存前提）——裸列索引报 "column does not have
+--    dimensions"。改用表达式部分索引：(embedding::vector(N)) —— typmod 写死在表达式中，
+--    无固定维度列依然可参与 HNSW（pgvector ≥0.6 支持）;检索 SQL 必须携带完全相同的
+--    表达式 embedding::vector(?N)（typmod 字面量，不可参数化）。
 DO $$
 DECLARE
-    dim RECORD;
+    dims INT[];
+    dim INT;
     idx_name TEXT;
 BEGIN
-    FOR dim IN
-        SELECT DISTINCT dimension FROM document_chunk_vector WHERE dimension IS NOT NULL
+    SELECT COALESCE(array_agg(d), '{}') INTO dims FROM (
+        SELECT DISTINCT dimension AS d FROM document_chunk_vector WHERE dimension IS NOT NULL
         UNION
-        SELECT DISTINCT dimension FROM document_chunk WHERE embedding IS NOT NULL AND dimension IS NOT NULL
-    LOOP
-        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim.dimension;
+        SELECT DISTINCT dimension AS d FROM document_chunk WHERE embedding IS NOT NULL AND dimension IS NOT NULL
+    ) s;
+    FOREACH dim IN ARRAY dims LOOP
+        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim;
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = idx_name) THEN
             EXECUTE format(
-                'CREATE INDEX %I ON document_chunk_vector USING hnsw (embedding vector_cosine_ops) WHERE dimension = %s',
-                idx_name, dim.dimension);
+                'CREATE INDEX %I ON document_chunk_vector USING hnsw ((embedding::vector(%s)) vector_cosine_ops) WHERE dimension = %s',
+                idx_name, dim, dim);
         END IF;
     END LOOP;
 END $$;
@@ -75,17 +85,22 @@ WHERE dc.embedding IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM document_chunk_vector v WHERE v.chunk_id = dc.id);
 
 -- 搬移后若出现新维度（原列维度不在索引清单内），补建对应部分 HNSW
+-- （同样先收集数组再建索引，理由同上）
 DO $$
 DECLARE
-    dim RECORD;
+    dims INT[];
+    dim INT;
     idx_name TEXT;
 BEGIN
-    FOR dim IN SELECT DISTINCT dimension FROM document_chunk_vector WHERE dimension IS NOT NULL LOOP
-        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim.dimension;
+    SELECT COALESCE(array_agg(d), '{}') INTO dims FROM (
+        SELECT DISTINCT dimension AS d FROM document_chunk_vector WHERE dimension IS NOT NULL
+    ) s;
+    FOREACH dim IN ARRAY dims LOOP
+        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim;
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = idx_name) THEN
             EXECUTE format(
-                'CREATE INDEX %I ON document_chunk_vector USING hnsw (embedding vector_cosine_ops) WHERE dimension = %s',
-                idx_name, dim.dimension);
+                'CREATE INDEX %I ON document_chunk_vector USING hnsw ((embedding::vector(%s)) vector_cosine_ops) WHERE dimension = %s',
+                idx_name, dim, dim);
         END IF;
     END LOOP;
 END $$;

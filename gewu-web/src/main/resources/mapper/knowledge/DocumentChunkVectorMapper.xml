@@ -7,8 +7,11 @@
       文档分块向量 Mapper（V2.15.0 R1）
       embedding 列在 SQL 内显式 CAST(... AS vector)，调用方传入 pgvector 文本形式 "[0.1,-0.2,...]"。
 
-      ⚠️ T1.3 索引红线：检索 SQL 必须显式携带 dimension = ? 谓词——分维度部分 HNSW 索引
-      仅在计划器能证明查询谓词蕴含索引谓词时才被使用，否则静默退化为顺序扫描。
+      ⚠️ T1.3 索引红线（2026-12-08 Docker 冒烟二次校准）：embedding 列无固定 typmod
+      （多维度并存前提），pgvector HNSW 裸列索引要求固定维度会报 "column does not have
+      dimensions"——索引建在表达式 (embedding::vector(N)) 上，检索 SQL 必须携带
+      完全相同的表达式 v.embedding::vector(${dimension})（typmod 字面量不可参数化；
+      ${dimension} 为 int 参数，无注入面）+ dimension = ? 谓词，否则索引静默退化顺序扫描。
       全局默认组同时查 model_id IN ('global-default','legacy-global') 以兼容 V16 搬移的存量向量。
     -->
 
@@ -21,14 +24,14 @@
              COALESCE(#{createTime}, CURRENT_TIMESTAMP), COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
     </insert>
 
-    <!-- 多库联合向量检索：library_id + kd.kb_id 双层归属过滤 + dimension 索引谓词 + model_id 同源过滤 -->
+    <!-- 多库联合向量检索：library_id + kd.kb_id 双层归属过滤 + 表达式 HNSW 索引对齐（embedding::vector(维度字面量)）+ model_id 同源过滤 -->
     <select id="searchSimilarInLibraries" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
         SELECT dc.id AS chunk_id,
                dc.document_id AS document_id,
                dc.chunk_index AS chunk_index,
                dc.content AS content,
                kd.file_name AS document_name,
-               1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
+               1 - (v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
                v.model_id AS model_id,
                v.dimension AS dimension
         FROM document_chunk_vector v
@@ -42,8 +45,8 @@
           <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
           AND kd.kb_id IN
           <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
-          AND (1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
-        ORDER BY v.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+          AND (1 - (v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector) ASC
         LIMIT #{topK}
     </select>
 
@@ -54,7 +57,7 @@
                dc.chunk_index AS chunk_index,
                dc.content AS content,
                kd.file_name AS document_name,
-               1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
+               1 - (v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity,
                v.model_id AS model_id,
                v.dimension AS dimension
         FROM document_chunk_vector v
@@ -65,8 +68,8 @@
           AND v.dimension = #{dimension}
           AND v.model_id IN
           <foreach collection="modelIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
-          AND (1 - (v.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
-        ORDER BY v.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+          AND (1 - (v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY v.embedding::vector(${dimension}) &lt;=&gt; CAST(#{queryVec} AS vector) ASC
         LIMIT #{topK}
     </select>
 

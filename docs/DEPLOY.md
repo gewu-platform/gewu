@@ -545,7 +545,7 @@ Successfully applied 1 migration to schema "public", now at version v3
 
 - 新表 `document_chunk_vector`（独立向量表）：`chunk_id` FK ON DELETE CASCADE / `library_id` 冗余归属列 / `embedding vector`（**无固定维度**，多维度/多模型并存）/ `dimension` / `model_id`（生成该向量的模型标识，重嵌入断点依据）
 - **存量搬移**：`document_chunk.embedding` 非空行逐行搬入向量表（`model_id='legacy-global'`）；旧列保留不删（双轨纪律，V17 清理），**双写期**：新写入向量统一走新表，1024 维额外冗余双写旧列（防 `vector(1024)` typmod 溢出）
-- **索引（T1.3 关键）**：分维度部分 HNSW 索引（`WHERE dimension = N`，按库内实际维度动态生成）。⚠️ 检索 SQL 必须显式携带 `dimension = ?` 谓词——否则计划器无法证明谓词蕴含，索引静默退化为顺序扫描。验收：`EXPLAIN ANALYZE` 确认带维度谓词的检索 SQL 走 HNSW 而非 Seq Scan
+- **索引（T1.3 关键，2026-12-08 Docker 冒烟两轮校准）**：分维度**表达式部分 HNSW 索引**——`(embedding::vector(N)) vector_cosine_ops WHERE dimension = N`，按库内实际维度动态生成。⚠️ 两个硬约束：① pgvector HNSW 裸列索引要求固定维度，无 typmod 列直接报错，故必须走表达式形式（typmod 写死在表达式中）；② 检索 SQL 必须携带**完全相同的表达式** `embedding::vector(N)` + `dimension = ?` 谓词，否则计划器无法证明蕴含、索引静默退化为顺序扫描。另注意迁移 DO 块不能在 FOR-IN 游标遍历目标表时同会话 CREATE INDEX 同表（须先收集数组再建）。验收：`EXPLAIN ANALYZE` 确认检索 SQL 可走表达式 HNSW 索引（小表时 Sort+Seq Scan 属正常，`SET enable_seqscan=off` 验证索引路径存在即可）
 - `knowledge_library.embedding_provider_id`（可空 FK → llm_provider，ON DELETE SET NULL）：库级向量模型绑定，NULL=全局默认零行为变更；候选端点 `GET /api/knowledgeLibrary/embedding-providers`
 - **换模型重嵌入**（T2.4 承诺降级）：`POST /api/knowledge/libraries/{kbId}/reembed`（仅 ADMIN）触发整库重嵌入，非原子切换、进度可查（`GET .../reembed/progress`）；期间旧模型向量照常可检索（model_id 行级共存）；维度失配前置拦截（T4.3）
 

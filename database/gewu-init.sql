@@ -269,23 +269,26 @@ CREATE INDEX IF NOT EXISTS idx_chunk_vector_chunk_id ON document_chunk_vector(ch
 CREATE INDEX IF NOT EXISTS idx_chunk_vector_library_dim ON document_chunk_vector(library_id, dimension);
 CREATE INDEX IF NOT EXISTS idx_chunk_vector_model ON document_chunk_vector(model_id);
 
--- 分维度部分 HNSW 索引：按库内实际出现的维度逐个建（幂等）；检索 SQL 必须显式携带
--- dimension = ? 谓词，否则计划器无法证明谓词蕴含、索引静默退化为顺序扫描。
+-- 分维度表达式部分 HNSW 索引：(embedding::vector(N))（pgvector HNSW 裸列要求固定 typmod，
+-- 无固定维度列必须走表达式形式）；检索 SQL 必须显式携带完全相同的表达式 + dimension = ? 谓词，
+-- 否则计划器无法证明蕴含、索引静默退化为顺序扫描。幂等；先收集维度数组、关游标再建索引。
 DO $$
 DECLARE
-    dim RECORD;
+    dims INT[];
+    dim INT;
     idx_name TEXT;
 BEGIN
-    FOR dim IN
-        SELECT DISTINCT dimension FROM document_chunk_vector WHERE dimension IS NOT NULL
+    SELECT COALESCE(array_agg(d), '{}') INTO dims FROM (
+        SELECT DISTINCT dimension AS d FROM document_chunk_vector WHERE dimension IS NOT NULL
         UNION
-        SELECT DISTINCT dimension FROM document_chunk WHERE embedding IS NOT NULL AND dimension IS NOT NULL
-    LOOP
-        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim.dimension;
+        SELECT DISTINCT dimension AS d FROM document_chunk WHERE embedding IS NOT NULL AND dimension IS NOT NULL
+    ) s;
+    FOREACH dim IN ARRAY dims LOOP
+        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim;
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = idx_name) THEN
             EXECUTE format(
-                'CREATE INDEX %I ON document_chunk_vector USING hnsw (embedding vector_cosine_ops) WHERE dimension = %s',
-                idx_name, dim.dimension);
+                'CREATE INDEX %I ON document_chunk_vector USING hnsw ((embedding::vector(%s)) vector_cosine_ops) WHERE dimension = %s',
+                idx_name, dim, dim);
         END IF;
     END LOOP;
 END $$;
