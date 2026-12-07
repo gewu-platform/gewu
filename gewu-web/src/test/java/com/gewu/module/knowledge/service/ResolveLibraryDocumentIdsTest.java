@@ -49,7 +49,7 @@ class ResolveLibraryDocumentIdsTest {
     @BeforeEach
     void setUp() {
         // 构造器参数序：modelProviderService, chunkMapper, indexingService, libraryMapper, fileStorage, rerankService
-        service = new KnowledgeBaseService(null, chunkMapper, null, libraryMapper, null, null);
+        service = new KnowledgeBaseService(null, chunkMapper, null, libraryMapper, null, null, null);
     }
 
     private void mockLibraries(String... ids) {

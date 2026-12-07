@@ -53,6 +53,10 @@ public class ModelProviderService {
     private volatile EmbeddingModel cachedEmbeddingModel;
     private volatile long cachedAtVersion = -1;
 
+    /** V2.15.0 R2：库级向量模型实例缓存（key=providerId，版本独立，避免污染全局缓存版本） */
+    private final java.util.Map<Long, EmbeddingModel> libraryEmbeddingCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile long libraryCacheAtVersion = -1;
+
     // ---- EmbeddingModelConfig 同名属性（@ConfigurationProperties 直接绑定 yml embedding 段，作为 DB 兜底源）----
     private String baseUrl;
     private String apiKey;
@@ -163,6 +167,54 @@ public class ModelProviderService {
                     embeddingModelConfig.getApiKey(), embeddingModelConfig.getModel());
         }
         return openAiEmbedding(db.getBaseUrl(), decryptKey(db), db.getModelName());
+    }
+
+    /**
+     * V2.15.0 R2/T2.2：按库解析 embedding 模型（三分支）——
+     * ① 库配置了有效 embedding 供应商 → 用该供应商专属实例（按供应商 id 缓存）；
+     * ② 库配置的供应商不存在/类型不符（被停用删除） → 返回 null（调用方降级 bm25-only）；
+     * ③ 库未配置（null） → 全局默认（getEmbeddingModel()，行为与 V2.14.0 完全一致）。
+     *
+     * <p>专属实例按 providerId + 配置版本缓存（配置写操作 bump 版本后自然重建），
+     * 每库一个实例而非每查询新建（OpenAiEmbeddingModel 内部持有 HTTP 连接池）。</p>
+     *
+     * @return 可用模型实例；库配置失效返回 null；未配置返回全局默认（永不返回 null 的分支）
+     */
+    public EmbeddingModel resolveEmbeddingModelForLibrary(Long embeddingProviderId) {
+        if (embeddingProviderId == null) {
+            return getEmbeddingModel();
+        }
+        long version = embeddingConfigVersion.get();
+        boolean versionMatch = libraryCacheAtVersion == version;
+        if (versionMatch && libraryEmbeddingCache.containsKey(embeddingProviderId)) {
+            return libraryEmbeddingCache.get(embeddingProviderId);
+        }
+        synchronized (this) {
+            version = embeddingConfigVersion.get();
+            versionMatch = libraryCacheAtVersion == version;
+            if (versionMatch && libraryEmbeddingCache.containsKey(embeddingProviderId)) {
+                return libraryEmbeddingCache.get(embeddingProviderId);
+            }
+            // 配置版本变更 → 整个库级缓存重建（供应商被删/改配置后不能残留旧实例）
+            if (!versionMatch) {
+                libraryEmbeddingCache.clear();
+                libraryCacheAtVersion = version;
+            }
+            LlmProvider db = providerMapper.selectById(embeddingProviderId);
+            // 库绑定的供应商已删除或类型不符（T4.1 模型失效）：调用方降级 bm25-only。
+            // 缓存失效结论用「失效标记键」表达（ConcurrentHashMap 不允许 null value）
+            if (db == null || !"embedding".equals(db.getProviderType())) {
+                log.warn("[V2.15.0] 库级向量模型失效: providerId={}（不存在或类型不符），降级 bm25-only",
+                        embeddingProviderId);
+                libraryEmbeddingCache.remove(embeddingProviderId);
+                return null;
+            }
+            EmbeddingModel created = openAiEmbedding(db.getBaseUrl(), decryptKey(db), db.getModelName());
+            libraryEmbeddingCache.put(embeddingProviderId, created);
+            log.info("[V2.15.0] 库级向量模型实例已构建: providerId={} name={} model={}",
+                    embeddingProviderId, db.getName(), db.getModelName());
+            return created;
+        }
     }
 
     /**

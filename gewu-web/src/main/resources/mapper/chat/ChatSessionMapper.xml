@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.chat.mapper.ChatSessionMapper">
+
+    <!-- 更新会话消息数量 -->
+    <update id="updateMessageCount">
+        UPDATE chat_session SET message_count = #{messageCount}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <!-- 更新会话 Token 统计（累计） -->
+    <update id="updateTokenStats">
+        UPDATE chat_session
+        SET input_tokens = input_tokens + #{inputTokens},
+            output_tokens = output_tokens + #{outputTokens},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <!-- 查询最近 24 小时内活跃的会话（用于会话复用） -->
+    <select id="selectActiveRecent" resultType="com.gewu.module.chat.entity.ChatSession">
+        SELECT * FROM chat_session
+        WHERE is_deleted = 0 AND update_time &gt; CURRENT_TIMESTAMP - INTERVAL '24 hours'
+        ORDER BY update_time DESC LIMIT 1
+    </select>
+
+    <!-- 根据用户 ID 查询会话列表（按更新时间倒序） -->
+    <select id="selectByUserId" resultType="com.gewu.module.chat.entity.ChatSession">
+        SELECT * FROM chat_session WHERE user_id = #{userId} AND is_deleted = 0
+        ORDER BY update_time DESC
+    </select>
+
+    <!-- 统计会话数量 -->
+    <select id="count" resultType="int">
+        SELECT COUNT(*) FROM chat_session WHERE is_deleted = 0
+    </select>
+
+</mapper>

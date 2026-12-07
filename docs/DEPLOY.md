@@ -532,11 +532,22 @@ Successfully applied 1 migration to schema "public", now at version v3
 ### 知识库多库隔离迁移（V2.14.0，V15）
 
 > V15 迁移幂等（`ADD COLUMN IF NOT EXISTS` + `WHERE NOT EXISTS` seed），升级自动生效，无需人工干预。
+> 执行顺序（2026-12-08 冒烟修复）：**seed INSERT 先行 → 存量回填 `kb_id` → 再加 NOT NULL + FK**——seed 若晚于 FK 创建，全新库上存量文档回填 `default` 时 FK 校验必然失败（SQL State 23503）。
 
 - 新表 `knowledge_library`（库实体，id 为 TEXT 业务键）+ `knowledge_document.kb_id`（NOT NULL + FK）
 - **存量回填**：全部未删除文档 `kb_id='default'`；seed 两个固定库——默认库 `default`（is_default=1，删除保护）与评测库 `evals`
 - **行为变更**：检索不再支持"全库检索"语义——未显式传库列表 = 不注入（空集）；`/api/knowledge/search` 缺省 `kbId=默认库`；评测语料经 `bootstrap_corpus.ps1` 上传至 `evals` 库（与业务文档物理分库）
 - 工作流 `knowledgeRetrieval` 节点新增 `config.kbIds`（库业务键数组，缺省=默认库）；Agent `config.knowledgeBaseIds` 指向库业务键可多选，存量 `"default"` 零迁移兼容
+
+### 向量存储分离与库级 embedding（V2.15.0，V16）
+
+> V16 迁移幂等（`ADD COLUMN IF NOT EXISTS` + `NOT EXISTS` 搬移守卫 + `pg_indexes` 查重建索引），升级自动生效，无需人工干预。`gewu-init.sql` 双轨已同步。
+
+- 新表 `document_chunk_vector`（独立向量表）：`chunk_id` FK ON DELETE CASCADE / `library_id` 冗余归属列 / `embedding vector`（**无固定维度**，多维度/多模型并存）/ `dimension` / `model_id`（生成该向量的模型标识，重嵌入断点依据）
+- **存量搬移**：`document_chunk.embedding` 非空行逐行搬入向量表（`model_id='legacy-global'`）；旧列保留不删（双轨纪律，V17 清理），**双写期**：新写入向量统一走新表，1024 维额外冗余双写旧列（防 `vector(1024)` typmod 溢出）
+- **索引（T1.3 关键）**：分维度部分 HNSW 索引（`WHERE dimension = N`，按库内实际维度动态生成）。⚠️ 检索 SQL 必须显式携带 `dimension = ?` 谓词——否则计划器无法证明谓词蕴含，索引静默退化为顺序扫描。验收：`EXPLAIN ANALYZE` 确认带维度谓词的检索 SQL 走 HNSW 而非 Seq Scan
+- `knowledge_library.embedding_provider_id`（可空 FK → llm_provider，ON DELETE SET NULL）：库级向量模型绑定，NULL=全局默认零行为变更；候选端点 `GET /api/knowledgeLibrary/embedding-providers`
+- **换模型重嵌入**（T2.4 承诺降级）：`POST /api/knowledge/libraries/{kbId}/reembed`（仅 ADMIN）触发整库重嵌入，非原子切换、进度可查（`GET .../reembed/progress`）；期间旧模型向量照常可检索（model_id 行级共存）；维度失配前置拦截（T4.3）
 
 ### 检索评测与发布门禁（V2.12.0 R1）
 

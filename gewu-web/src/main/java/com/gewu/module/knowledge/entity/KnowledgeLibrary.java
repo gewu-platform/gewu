@@ -32,6 +32,12 @@ public class KnowledgeLibrary {
     /** 是否默认库 - 1:是（删除端点 403 保护） */
     private Integer isDefault;
 
+    /**
+     * 库级向量模型绑定（V2.15.0 R2）：指向 llm_provider(id) 且 provider_type=embedding；
+     * NULL = 全局默认 embedding（向后兼容零强制）。维度随库钉死，切换模型需整库重嵌入。
+     */
+    private Long embeddingProviderId;
+
     /** 创建人 */
     private String createdBy;
 

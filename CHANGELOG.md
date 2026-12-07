@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.15.0] - 2026-12-08
+
+### Added
+- **向量存储分离（V2.15.0 R1）**：新表 `document_chunk_vector`（独立向量表，embedding 无固定维度 → 多维度/多模型天然并存；chunk FK ON DELETE CASCADE / library_id 冗余归属列 / dimension / model_id 行级标记）；V16 迁移存量向量搬移（`model_id='legacy-global'`），旧列双轨保留（V17 清理）；init.sql 双轨同步
+- **库级 embedding 绑定（V2.15.0 R2）**：`knowledge_library.embedding_provider_id`（可空 FK → llm_provider，ON DELETE SET NULL=回退全局默认，向后兼容零强制）；建库/编辑表单透出向量模型选择 + 候选端点 `GET /api/knowledgeLibrary/embedding-providers`（无密钥字段）；`KnowledgeIndexingService` 写入按文档所属库解析向量模型（库配置 → 库的；未配置 → 全局默认；失效 → bm25-only 降级，语义不变）；向量统一写新向量表（1024 维冗余双写旧列防 typmod 溢出）
+- **检索按库分组（V2.15.0 R3）**：`hybridSearchInLibraries` 向量路按库的向量模型分组——分组键 = 模型而非库（T3.2：同模型多库只 embed 一次）；每组 SQL 显式携带 `dimension = ?` + `model_id IN (...)` 谓词（T1.3：防分维度部分 HNSW 索引静默退化为 Seq Scan），全局默认组同时接纳 `legacy-global` 迁移存量向量（防旧向量静默不可召回）；绝对阈值按组独立施加不跨组直比（T3.3）；检索命中结果透出 `modelId`/`dimension` 可观测字段（T3.4）；SQL 统一收敛在 `mapper/knowledge/DocumentChunkVectorMapper.xml`（阿里 Java 规范）
+- **整库重嵌入（V2.15.0 R4/T2.4）**：`LibraryReEmbeddingService` + `POST /api/knowledge/libraries/{kbId}/reembed`（仅 ADMIN）——库切换向量模型触发整库重嵌入；承诺口径（2026-12-08 行业调研降级）：非原子切换、进度可查（重嵌入期间旧模型向量照常可检索，model_id 行级共存）；blue/green 影子读列为后续候选；维度漂移前置拦截（T4.3：目标模型已生成向量维度 ≠ 当前输出维度时拒绝，换模型维度差异为正常场景不拦截）
+- **防御（V2.15.0 R4）**：库级模型失效 → 写入侧降级 bm25-only、检索侧该库向量路空集 BM25 照常（T4.1）；换模型重嵌入失败断点续跑（按文档 model_id 行级标记粒度，T4.2）；维度失配前置拦截（T4.3）；**文档级检索（Agent 纯文档绑定 `searchByDocument`）同步迁移到新向量表**——非 1024 维模型的库不再因旧列为空而漏召回（复核修复）
+
+### Tests
+- 新增 13 用例（基线 313 → 326 全绿）：`HybridSearchGroupingTest`（分组 embed 合并/异模型/维度谓词携带/失效降级/空集/legacy 兼容 ×7）、`LibraryEmbeddingModelResolutionTest`（按库解析三分支 ×3）、`LibraryReEmbeddingServiceTest`（断点续跑幂等/标记落库 ×3）
+
+### Changed
+- **Mapper SQL 全量 XML 化（阿里 Java 规范）**：存量 7 个 Mapper（SysToken/ChatMessage/ChatSession/TokenUsage/DocumentChunk/MemoryEntry/LlmCallLog）的 `@Select/@Insert/@Update/@Delete` 注解 SQL 全部迁移到 `resources/mapper/**/*Mapper.xml`，Java 接口仅保留签名；全仓 `grep` 确认无注解 SQL 残留
+
+### Fixed
+- **V15 迁移 seed 顺序**：原脚本在存量文档回填 `kb_id='default'` 并加 FK 之前才 seed `knowledge_library` 行，全新库上 FK 校验必然失败（SQL State 23503，冒烟实测）；调整为 seed INSERT 先行 → 回填 → 加 NOT NULL + FK（幂等保留）
+
 ## [v2.14.0] - 2026-12-07
 
 ### Added

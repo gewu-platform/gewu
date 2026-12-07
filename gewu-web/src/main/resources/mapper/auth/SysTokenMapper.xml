@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.auth.mapper.SysTokenMapper">
+
+    <!-- 使指定用户的旧 token 失效（登录时调用） -->
+    <update id="invalidateByUserId">
+        UPDATE sys_token SET status = 0 WHERE user_id = #{userId} AND status = 1
+    </update>
+
+    <!-- P19：仅失效「同用户 + 同设备」的有效 token（多设备并行在线） -->
+    <update id="invalidateByUserAndDevice">
+        UPDATE sys_token SET status = 0
+        WHERE user_id = #{userId} AND device_id = #{deviceId} AND status = 1
+    </update>
+
+    <!-- P19：按最近活跃时间升序返回该用户的活跃设备标识（用于设备数上限淘汰） -->
+    <select id="selectActiveDeviceIdsByLeastRecent" resultType="java.lang.String">
+        SELECT device_id FROM sys_token
+        WHERE user_id = #{userId} AND status = 1 AND device_id IS NOT NULL
+        GROUP BY device_id ORDER BY MAX(update_time) ASC
+    </select>
+
+    <!-- P19：按 refresh token 反查所属设备标识（刷新流程继承原设备） -->
+    <select id="selectDeviceIdByRefreshToken" resultType="java.lang.String">
+        SELECT device_id FROM sys_token WHERE refresh_token = #{refreshToken} LIMIT 1
+    </select>
+
+    <!-- 手动使指定 refresh token 失效（登出/刷新时调用） -->
+    <update id="invalidateByRefreshToken">
+        UPDATE sys_token SET status = 0 WHERE refresh_token = #{refreshToken} AND status = 1
+    </update>
+
+</mapper>

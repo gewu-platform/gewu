@@ -142,7 +142,9 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 3. `ToolApprovalGateway.check()` 新增 `approvalPolicy`（all/dangerous/none）且优先于旧 `requireApproval`；dangerous 按 `ToolRegistry.getRisk()` 判定，未登记工具按高危归类；`null` 完全沿用旧语义（含 DANGEROUS 无条件审批的管理员兜底），审批队列与 `/approval/*` 端点不变。
 4. `AgentKnowledgeScopeResolver` 解析知识优先级链：请求 > Agent 定义 > 默认不注入；库级 ID 实时聚合为文档 ID 与文档级 ID 合并去重；`rag.run.knowledgeScope/skillIds` 透出本次命中的绑定清单（对齐 V2.9.1 evidence/run 模式，前端展示随下批次）。
 
-**知识库组织结构（V2.14.0 R1 多库隔离已落地）**：`knowledge_library` 实体表（id 为 TEXT 业务键——seed 固定键 `default`/`evals`，用户建库为 UUID）+ `knowledge_document.kb_id`（NOT NULL + FK，V15 迁移存量回填默认库）；评测库 `evals` 承载评测语料与业务文档物理分库。检索隔离防线两层：① 调用方显式传库列表（`hybridSearchInLibraries`，SQL `kd.kb_id IN`）；② chunk↔document 的 JOIN 兜底（`document_chunk` 不冗余 kb_id，归属一致性由 JOIN 原子性保证）。**语义切换红线**：未传库列表 = 不注入（空集），原"default=全库聚合"特判已删除；Agent 绑定多库走一次联合检索替代逐文档循环。库级 embedding 绑定（库独立向量模型）依赖向量存储分离重构，见 `V2.15.0-PLAN.md`。
+**知识库组织结构（V2.14.0 R1 多库隔离已落地）**：`knowledge_library` 实体表（id 为 TEXT 业务键——seed 固定键 `default`/`evals`，用户建库为 UUID）+ `knowledge_document.kb_id`（NOT NULL + FK，V15 迁移存量回填默认库）；评测库 `evals` 承载评测语料与业务文档物理分库。检索隔离防线两层：① 调用方显式传库列表（`hybridSearchInLibraries`，SQL `kd.kb_id IN`）；② chunk↔document 的 JOIN 兜底（`document_chunk` 不冗余 kb_id，归属一致性由 JOIN 原子性保证）。**语义切换红线**：未传库列表 = 不注入（空集），原"default=全库聚合"特判已删除；Agent 绑定多库走一次联合检索替代逐文档循环。
+
+**向量存储分离（V2.15.0 R1/R2 已落地）**：向量从 `document_chunk.embedding`（固定 vector(1024) 单列 + HNSW）剥离为独立表 `document_chunk_vector`——`chunk_id` FK ON DELETE CASCADE / `library_id` 冗余归属列（免 JOIN 主文档）/ `embedding vector`（无固定维度 → 多模型多维度并存）/ `dimension` / `model_id`（生成该向量的模型标识）。旧列双轨保留（V16 搬迁存量 + V17 清理；双写期 1024 维额外冗余双写）。`knowledge_library.embedding_provider_id`（可空 FK → llm_provider）实现库级 embedding 绑定：NULL=全局默认零行为变更，失效则写入侧降级 bm25-only / 检索侧该库向量路空集（BM25 照常）。检索向量路按库绑定模型分组（`hybridSearchInLibraries` → `searchVectorsGroupedByModel`）——分组键 = 模型而非库（同模型多库只 embed 一次）；每组 SQL 显式携带 `dimension = ?` + `model_id IN (...)` 谓词（全局默认组同时查 `global-default` + `legacy-global` 兼容 V16 搬移的存量向量，防旧向量静默不可召回），配合分维度部分 HNSW 索引（`WHERE dimension = N`）。⚠️ T1.3 索引红线：未带 dimension 谓词的查询会使计划器无法证明蕴含、HNSW 静默退化为 Seq Scan——带维度谓词是索引命中的必要条件（EXPLAIN ANALYZE 门禁验证）。绝对相似度阈值按组独立施加不跨组直比（RRF 是秩融合不受影响），命中结果透出 `modelId`/`dimension`。换模型走 `LibraryReEmbeddingService` 整库重嵌入（非原子、进度可查、model_id 行级共存、断点续跑 + 维度失配前置拦截），blue/green 影子读列为 V3.x 候选。
 
 **零改变红线**：全部新配置为 null/空即旧行为——同步派发语义不变（子 Agent 仍强制免审批、 policy 不覆盖），P8b 无绑定时不注入；`KnowledgeBaseService.search()` 全库检索语义不变。
 
@@ -283,7 +285,9 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 | `chat_session` / `chat_message` | 会话与消息（message 含 multimodal image_urls JSONB） |
 | `token_usage` | token 计量（报表主数据源为 llm_call_log，此表保留对账） |
 | `llm_call_log` | LLM 调用日志（user_id/template_name/tokens/cost/latency，T6 聚合源） |
-| `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 pgvector 向量列 + V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引） |
+| `knowledge_document` / `document_chunk` | 文档与切片（chunk 含 V2.9.0 R1 `content_tokens` 分词列/GIN 全文索引；旧 `embedding` 列 V2.15.0 起废弃双轨保留，V17 清理） |
+| `document_chunk_vector`（V2.15.0） | 独立向量表（无固定维度 + dimension/model_id/library_id；分维度部分 HNSW 索引，检索 SQL 必须显式带 `dimension = ?`） |
+| `knowledge_library`（V2.14.0） | 库实体（V2.15.0 增 `embedding_provider_id` 库级向量模型绑定） |
 | `memory_entry` | 长期记忆（V2.11.0 R4，迁移 V8；fact/preference/decision，pgvector(2048) 可空 + embedding_status，enabled 过滤） |
 | `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责）；V2.12.1 增 `idempotency_key`（V12 唯一部分索引，调度触发去重） |
 | `schedule` | 定时调度（V2.11.0 R2，迁移 V9；cron/固定间隔二选一，载荷 workflow_run/agent_message） |

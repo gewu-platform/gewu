@@ -177,6 +177,14 @@ CREATE TABLE IF NOT EXISTS knowledge_library (
 COMMENT ON TABLE knowledge_library IS '知识库实体表 - 多库隔离（V2.14.0）：文档归属与检索过滤的一等实体';
 COMMENT ON COLUMN knowledge_library.id IS '库业务键：seed 固定键 default（默认库）/ evals（评测库），用户建库为 UUID';
 
+-- V2.15.0 R2：库级 embedding 绑定（可空 = 全局默认；维度随库钉死，切换模型需整库重嵌入）
+ALTER TABLE knowledge_library ADD COLUMN IF NOT EXISTS embedding_provider_id BIGINT;
+COMMENT ON COLUMN knowledge_library.embedding_provider_id IS
+    '库级向量模型绑定（V2.15.0 R2）：指向 llm_provider(id) 且 provider_type=embedding；NULL=全局默认';
+ALTER TABLE knowledge_library DROP CONSTRAINT IF EXISTS fk_knowledge_library_embedding_provider;
+ALTER TABLE knowledge_library ADD CONSTRAINT fk_knowledge_library_embedding_provider
+    FOREIGN KEY (embedding_provider_id) REFERENCES llm_provider(id) ON DELETE SET NULL;
+
 -- seed 默认库（承接存量文档与未指定库的上传，is_default 保护不可删）
 INSERT INTO knowledge_library (id, name, description, is_default, created_by)
 SELECT 'default', '默认知识库', '系统默认知识库（V2.14.0 seed）：承接存量文档与未指定库的上传', 1, 'system'
@@ -236,6 +244,63 @@ COMMENT ON COLUMN document_chunk.content_tokens IS 'V2.9.0 R1: jieba 分词后�
 
 CREATE INDEX IF NOT EXISTS idx_document_chunk_document_id ON document_chunk(document_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunk_chunk_index ON document_chunk(chunk_index);
+
+-- ==========================================
+-- 8.5 文档分块向量表 (document_chunk_vector)（V2.15.0 R1：向量存储分离）
+-- ==========================================
+-- embedding 无固定维度 typmod——不同维度向量天然并存，库级向量模型的前提。
+-- document_chunk.embedding / dimension 列废弃保留（双轨迁移纪律，V17 清理）。
+CREATE TABLE IF NOT EXISTS document_chunk_vector (
+    id          BIGSERIAL       PRIMARY KEY,
+    chunk_id    BIGINT          NOT NULL REFERENCES document_chunk(id) ON DELETE CASCADE,
+    library_id  TEXT            NOT NULL,
+    embedding   vector          NOT NULL,
+    dimension   INT             NOT NULL,
+    model_id    TEXT            NOT NULL,
+    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE document_chunk_vector IS '文档分块向量表（V2.15.0 R1）- 向量与主数据分离，多维度/多模型并存';
+COMMENT ON COLUMN document_chunk_vector.library_id IS '冗余归属列（V2.14.0 挂库口径）：检索过滤免回 JOIN 主文档，以 kd.kb_id 为准';
+COMMENT ON COLUMN document_chunk_vector.model_id IS '生成该向量的 embedding 模型标识（llm_provider.name 或 legacy-global）；重嵌入断点续跑的行级依据';
+COMMENT ON COLUMN document_chunk_vector.dimension IS '向量维度；分维度部分 HNSW 索引的谓词列，检索 SQL 必须显式携带 dimension = ?';
+
+CREATE INDEX IF NOT EXISTS idx_chunk_vector_chunk_id ON document_chunk_vector(chunk_id);
+CREATE INDEX IF NOT EXISTS idx_chunk_vector_library_dim ON document_chunk_vector(library_id, dimension);
+CREATE INDEX IF NOT EXISTS idx_chunk_vector_model ON document_chunk_vector(model_id);
+
+-- 分维度部分 HNSW 索引：按库内实际出现的维度逐个建（幂等）；检索 SQL 必须显式携带
+-- dimension = ? 谓词，否则计划器无法证明谓词蕴含、索引静默退化为顺序扫描。
+DO $$
+DECLARE
+    dim RECORD;
+    idx_name TEXT;
+BEGIN
+    FOR dim IN
+        SELECT DISTINCT dimension FROM document_chunk_vector WHERE dimension IS NOT NULL
+        UNION
+        SELECT DISTINCT dimension FROM document_chunk WHERE embedding IS NOT NULL AND dimension IS NOT NULL
+    LOOP
+        idx_name := 'idx_chunk_vector_hnsw_dim_' || dim.dimension;
+        IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = idx_name) THEN
+            EXECUTE format(
+                'CREATE INDEX %I ON document_chunk_vector USING hnsw (embedding vector_cosine_ops) WHERE dimension = %s',
+                idx_name, dim.dimension);
+        END IF;
+    END LOOP;
+END $$;
+
+-- 存量向量搬移（幂等：已有向量行的 chunk 跳过）
+INSERT INTO document_chunk_vector (chunk_id, library_id, embedding, dimension, model_id)
+SELECT dc.id,
+       kd.kb_id,
+       dc.embedding,
+       COALESCE(dc.dimension, 0),
+       'legacy-global'
+FROM document_chunk dc
+JOIN knowledge_document kd ON kd.id = dc.document_id
+WHERE dc.embedding IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM document_chunk_vector v WHERE v.chunk_id = dc.id);
 -- V2.9.0 R1 T1.1：BM25 路全文索引（表达式索引，必须与迁移 V5 同名同定义）
 CREATE INDEX IF NOT EXISTS idx_chunk_tsv ON document_chunk USING GIN (to_tsvector('simple', content_tokens));
 -- V2.13.0 R2：向量部分索引（仅对有向量的行建 HNSW；bm25-only 行不占索引空间）

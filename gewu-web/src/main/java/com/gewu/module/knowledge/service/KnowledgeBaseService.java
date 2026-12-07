@@ -46,8 +46,10 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     private final ModelProviderService modelProviderService;
     private final DocumentChunkMapper chunkMapper;
     private final KnowledgeIndexingService indexingService;
-    /** V2.14.0 R1：库实体 Mapper（resolveLibraryDocumentIds 存在性校验） */
+    /** V2.14.0 R1：库实体 Mapper（resolveLibraryDocumentIds 存在性校验；V2.15.0 R3 分组） */
     private final com.gewu.module.knowledge.mapper.KnowledgeLibraryMapper libraryMapper;
+    /** V2.15.0 R1：独立向量表 Mapper（分组向量召回 + 维度解析） */
+    private final com.gewu.module.knowledge.mapper.DocumentChunkVectorMapper vectorMapper;
     /** V2.5.0 M1.1.1：文件统一存 MinIO；库表仅存 object key */
     private final FileStorage fileStorage;
     /** V2.9.0 R1 T1.3：融合后精排（关闭/失败时原序返回） */
@@ -213,13 +215,11 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         List<KnowledgeSearchResult> vectorHits = List.of();
         String queryVecLiteral = null;
         try {
-            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
-            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
-            vectorHits = documentId == null
-                    ? chunkMapper.searchSimilar(queryVecLiteral, threshold, candidateLimit)
-                    : chunkMapper.searchSimilarInDocument(queryVecLiteral, documentId, threshold, candidateLimit);
+            // V2.15.0 R4：文档级检索也走新向量表——按文档所属库解析模型与维度，
+            // 旧 document_chunk.embedding 列在非 1024 维模型下为空，不可再用于检索。
+            vectorHits = searchVectorsInDocument(query, documentId, threshold, candidateLimit);
         } catch (Exception e) {
-            log.warn("[R1] 向量召回失败，query='{}': {}", query, e.getMessage());
+            log.warn("[V2.15.0] 文档级向量召回失败，query='{}': {}", query, e.getMessage());
         }
         long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
 
@@ -288,17 +288,13 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         int candidateLimit = limit * 2;
         long vectorStart = System.nanoTime();
         List<KnowledgeSearchResult> vectorHits = List.of();
-        String queryVecLiteral = null;
         try {
-            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
-            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+            // V2.15.0 R4：与 hybridSearchWithThreshold 同款走新向量表（旧列不再用于检索）
             double threshold = documentId == null
                     ? similarityThreshold : Math.max(0.1, similarityThreshold * 0.6);
-            vectorHits = documentId == null
-                    ? chunkMapper.searchSimilar(queryVecLiteral, threshold, candidateLimit)
-                    : chunkMapper.searchSimilarInDocument(queryVecLiteral, documentId, threshold, candidateLimit);
+            vectorHits = searchVectorsInDocument(query, documentId, threshold, candidateLimit);
         } catch (Exception e) {
-            log.warn("[R1] 向量召回失败，query='{}': {}", query, e.getMessage());
+            log.warn("[V2.15.0] 向量召回失败，query='{}': {}", query, e.getMessage());
         }
         long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
 
@@ -322,14 +318,16 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                 query, documentId, vectorHits.size(), bm25Hits.size(), fused.size(), finalHits.size(),
                 vectorMs, bm25Ms, fusionMs);
 
-        if (finalHits.isEmpty() && queryVecLiteral != null) {
-            // 保留旧行为：无命中时记录最高相似度，便于校准阈值
+        if (finalHits.isEmpty()) {
+            // 保留旧行为：无命中时记录最高相似度，便于校准阈值（V2.15.0 改走新向量表）
             try {
+                double threshold = documentId == null
+                        ? similarityThreshold : Math.max(0.1, similarityThreshold * 0.6);
                 List<KnowledgeSearchResult> probe =
-                        chunkMapper.searchSimilar(queryVecLiteral, 0.0, 1);
+                        searchVectorsInDocument(query, documentId, 0.0, 1);
                 if (!probe.isEmpty()) {
                     log.warn("Search '{}' 0 hits at threshold {}, best similarity = {}",
-                            query, similarityThreshold, probe.get(0).getSimilarity());
+                            query, threshold, probe.get(0).getSimilarity());
                 }
             } catch (Exception ignored) {
                 // 探针失败不影响检索结果
@@ -341,9 +339,13 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     /**
      * V2.14.0 R1/T1.4：限定库列表的混合检索（多库隔离主入口）。
      *
-     * <p>语义红线：kbIds 为 null/空 = 空集（不注入），<b>不查库、不退化为全库检索</b>。
-     * 检索结构与 {@link #hybridSearch(String, Long, int)} 完全同构（向量路 + BM25 路
-     * + RRF 融合 + rerank），仅 SQL 侧增加 {@code kd.kb_id IN (...)} 过滤（JOIN 兜底）。</p>
+     * <p>语义红线：kbIds 为 null/空 = 空集（不注入），<b>不查库、不退化为全库检索</b>。</p>
+     *
+     * <p>V2.15.0 R3/T3.1：向量路按库的向量模型分组——每组解析 dimension（库内向量实际
+     * 维度）后各 embed 一次 query、各查本组向量（SQL 显式携带 {@code dimension = ?} 谓词，
+     * 配合分维度部分 HNSW 索引防计划器静默退化）；命中合并进 RRF 融合（BM25 路、rerank、
+     * RRF 本身零改动）。T3.2 红线：分组键 = 向量模型而非库，同模型多库只 embed 一次。
+     * T3.3 红线：绝对阈值按组独立施加，不跨组排序截断。</p>
      *
      * @param thresholdOverride 相似度阈值覆写（null = 全局配置值；V2.14.0 T2.1 Agent 级参数）
      */
@@ -358,14 +360,12 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                 ? thresholdOverride : similarityThreshold;
 
         long vectorStart = System.nanoTime();
-        List<KnowledgeSearchResult> vectorHits = List.of();
-        String queryVecLiteral = null;
+        List<KnowledgeSearchResult> vectorHits;
         try {
-            Embedding queryEmbedding = modelProviderService.getEmbeddingModel().embed(query).content();
-            queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
-            vectorHits = chunkMapper.searchSimilarInLibraries(queryVecLiteral, kbIds, threshold, candidateLimit);
+            vectorHits = searchVectorsGroupedByModel(query, kbIds, threshold, candidateLimit);
         } catch (Exception e) {
-            log.warn("[V2.14.0] 向量召回失败（库={}），query='{}': {}", kbIds, query, e.getMessage());
+            log.warn("[V2.15.0] 向量召回失败（库={}），query='{}': {}", kbIds, query, e.getMessage());
+            vectorHits = List.of();
         }
         long vectorMs = (System.nanoTime() - vectorStart) / 1_000_000;
 
@@ -402,6 +402,117 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                 query, kbIds, vectorHits.size(), bm25Hits.size(), fused.size(), finalHits.size(),
                 vectorMs, bm25Ms);
         return finalHits;
+    }
+
+    /**
+     * V2.15.0 R4：单文档向量召回（新向量表，兼容 documentId=null 的旧签名）。
+     *
+     * <p>模型解析：按文档所属库；库级模型失效 → 空集（BM25 照常）；全局默认组同时接纳
+     * {@code legacy-global} 迁移存量向量。维度按该文档已有向量行逐个查询（显式 dimension
+     * 谓词满足部分 HNSW 索引蕴含条件）。</p>
+     */
+    private List<KnowledgeSearchResult> searchVectorsInDocument(String query, Long documentId,
+                                                               double threshold, int candidateLimit) {
+        String kbId = null;
+        if (documentId != null) {
+            KnowledgeDocument doc = this.getById(documentId);
+            if (doc == null || Boolean.TRUE.equals(doc.getDeleted())) {
+                return List.of();
+            }
+            kbId = doc.getKbId();
+        }
+        var lib = kbId != null ? libraryMapper.selectById(kbId) : null;
+        Long providerId = lib != null ? lib.getEmbeddingProviderId() : null;
+        var model = modelProviderService.resolveEmbeddingModelForLibrary(providerId);
+        if (model == null) {
+            log.warn("[V2.15.0] 单文档检索库级向量模型失效: docId={} providerId={}（降级 bm25-only）",
+                    documentId, providerId);
+            return List.of();
+        }
+        Embedding queryEmbedding = model.embed(query).content();
+        String queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+        List<String> modelIds = providerId != null
+                ? List.of("provider:" + providerId)
+                : List.of("global-default", "legacy-global");
+        // 维度来自该库/文档的向量行（documentId=null 时取默认库）
+        List<String> dimensionScope = documentId != null
+                ? List.of(kbId) : List.of(DEFAULT_KNOWLEDGE_BASE_ID);
+        java.util.Set<Integer> dimSet = new java.util.TreeSet<>();
+        for (String scope : dimensionScope) {
+            dimSet.addAll(vectorMapper.selectDistinctDimensions(scope));
+        }
+        List<KnowledgeSearchResult> allHits = new ArrayList<>();
+        for (Integer dim : dimSet) {
+            allHits.addAll(documentId != null
+                    ? vectorMapper.searchSimilarInDocument(queryVecLiteral, documentId, dim,
+                            modelIds, threshold, candidateLimit)
+                    : vectorMapper.searchSimilarInLibraries(queryVecLiteral, dimensionScope, dim,
+                            modelIds, threshold, candidateLimit));
+        }
+        return allHits;
+    }
+
+    /**
+     * V2.15.0 R3/T3.1：按库向量模型分组的向量召回。
+     *
+     * <p>分组规则：库 → knowledge_library.embedding_provider_id（null = 全局默认）。
+     * 每组共用一个 query 向量（T3.2：分组键 = 模型）；维度取组内库向量行实际出现的
+     * 维度（document_chunk_vector DISTINCT dimension）——SQL 按 {@code dimension = ?} +
+     * {@code model_id = ?} 过滤保证组内向量同源可比。</p>
+     *
+     * <p>降级语义（T4.1）：库级模型失效/该库无任何向量 → 该组向量路空集，BM25 照常；
+     * 全局默认模型 embed 失败 → 整体向量路空集（与 V2.14.0 行为一致）。</p>
+     */
+    private List<KnowledgeSearchResult> searchVectorsGroupedByModel(String query,
+                                                                    java.util.List<String> kbIds,
+                                                                    double threshold,
+                                                                    int candidateLimit) {
+        // ① 库 → 向量模型分组（分组键 = embeddingProviderId，null 归全局默认组）
+        java.util.Map<Long, java.util.List<String>> groups = new java.util.LinkedHashMap<>();
+        for (String kbId : kbIds.stream().distinct().toList()) {
+            var lib = libraryMapper.selectById(kbId);
+            Long providerId = lib != null ? lib.getEmbeddingProviderId() : null;
+            groups.computeIfAbsent(providerId, k -> new ArrayList<>()).add(kbId);
+            if (lib == null) {
+                log.warn("[V2.15.0] 检索忽略不存在或已删除的知识库 ID '{}'（隔离优先）", kbId);
+            }
+        }
+
+        // ② 每组 embed 一次 + 各查本组向量（不同维度并存时按组内实际维度逐维查询）
+        List<KnowledgeSearchResult> allHits = new ArrayList<>();
+        for (var entry : groups.entrySet()) {
+            Long providerId = entry.getKey();
+            List<String> groupKbIds = entry.getValue();
+            try {
+                var groupModel = modelProviderService.resolveEmbeddingModelForLibrary(providerId);
+                Embedding queryEmbedding = groupModel == null ? null : groupModel.embed(query).content();
+                if (queryEmbedding == null) {
+                    // T4.1：库级模型失效 → 本组向量路降级空集（BM25 照常）
+                    log.warn("[V2.15.0] 组内库级向量模型失效，本组降级 bm25-only: providerId={} kbIds={}",
+                            providerId, groupKbIds);
+                    continue;
+                }
+                String queryVecLiteral = toVectorLiteral(queryEmbedding.vector());
+                // 全局默认组须同时接纳迁移存量向量（legacy-global），否则旧向量静默不可召回
+                List<String> modelIds = providerId != null
+                        ? List.of("provider:" + providerId)
+                        : List.of("global-default", "legacy-global");
+                // 组内多库维度应一致（同模型）；合并去重防御漂移；空 = 该组尚无向量（新库/全降级）
+                java.util.Set<Integer> dimSet = new java.util.TreeSet<>();
+                for (String kbId : groupKbIds) {
+                    dimSet.addAll(vectorMapper.selectDistinctDimensions(kbId));
+                }
+                for (Integer dim : dimSet) {
+                    List<KnowledgeSearchResult> hits = vectorMapper.searchSimilarInLibraries(
+                            queryVecLiteral, groupKbIds, dim, modelIds, threshold, candidateLimit);
+                    allHits.addAll(hits);
+                }
+            } catch (Exception e) {
+                // 单组失败不拖垮其它组（异常隔离语义与两路召回一致）
+                log.warn("[V2.15.0] 向量组检索失败（providerId={} kbIds={}）：{}", providerId, groupKbIds, e.getMessage());
+            }
+        }
+        return allHits;
     }
     @Transactional
     public boolean deleteDocument(Long documentId) {

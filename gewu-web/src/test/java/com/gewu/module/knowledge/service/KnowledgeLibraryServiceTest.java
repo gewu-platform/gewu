@@ -31,14 +31,16 @@ class KnowledgeLibraryServiceTest {
     private KnowledgeLibraryMapper libraryMapper;
     @Mock
     private KnowledgeDocumentMapper documentMapper;
+    @Mock
+    private com.gewu.module.setting.mapper.LlmProviderMapper providerMapper;
 
     private KnowledgeLibraryService service;
 
     @BeforeEach
     void setUp() {
-        // ServiceImpl 子类：@RequiredArgsConstructor 只含 documentMapper（libraryMapper 由基类 w 属性承接，
-        // 测试里通过反射注入保证 getById/count 等基类方法可用）
-        service = new KnowledgeLibraryService(documentMapper);
+        // ServiceImpl 子类：@RequiredArgsConstructor 只含 documentMapper + providerMapper
+        // （libraryMapper 由基类 baseMapper 属性承接，测试里通过反射注入保证 getById/count 等基类方法可用）
+        service = new KnowledgeLibraryService(documentMapper, providerMapper);
         ReflectionTestUtils.setField(service, "baseMapper", libraryMapper);
     }
 

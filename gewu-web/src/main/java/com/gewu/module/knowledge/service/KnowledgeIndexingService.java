@@ -28,11 +28,17 @@ import com.gewu.module.setting.service.ModelProviderService;
 public class KnowledgeIndexingService {
 
     private static final int EMBEDDING_BATCH = 5;
+    /** V2.15.0 R1：旧列 document_chunk.embedding 为固定 vector(1024)——双写仅覆盖 1024 维向量 */
+    private static final int LEGACY_EMBEDDING_DIM = 1024;
 
     private final DocumentParseService parseService;
     private final ModelProviderService modelProviderService;
     private final DocumentChunkMapper chunkMapper;
     private final KnowledgeDocumentMapper documentMapper;
+    /** V2.15.0 R1：独立向量表 Mapper（向量写入统一走新表） */
+    private final com.gewu.module.knowledge.mapper.DocumentChunkVectorMapper vectorMapper;
+    /** V2.15.0 R2：库实体 Mapper（按文档所属库解析向量模型） */
+    private final com.gewu.module.knowledge.mapper.KnowledgeLibraryMapper libraryMapper;
     /** V2.5.0 M1.1.1：文档本体在 MinIO，解析时经存储抽象取流 */
     private final FileStorage fileStorage;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -55,6 +61,15 @@ public class KnowledgeIndexingService {
         String fileName = doc.getFileName();
 
         try {
+            // V2.15.0 R2/T2.2：按文档所属库解析向量模型（库配置 → 库的供应商；未配置 → 全局默认；
+            // 配置失效 → null，降级 bm25-only）。模型标识作为向量行 model_id，重嵌入断点续跑的行级依据。
+            var lib = doc.getKbId() != null ? libraryMapper.selectById(doc.getKbId()) : null;
+            dev.langchain4j.model.embedding.EmbeddingModel embeddingModel =
+                    modelProviderService.resolveEmbeddingModelForLibrary(
+                            lib != null ? lib.getEmbeddingProviderId() : null);
+            String modelId = lib != null && lib.getEmbeddingProviderId() != null
+                    ? "provider:" + lib.getEmbeddingProviderId() : "global-default";
+
             log.info("[async] parsing document: {}", fileName);
             // V2.5.0 M1.1.1：filePath 字段存 object key，从 MinIO 取流解析
             String text;
@@ -70,9 +85,12 @@ public class KnowledgeIndexingService {
 
             log.info("[async] embedding {} chunks", chunks.size());
             List<DocumentChunk> chunkEntities = new ArrayList<>();
+            // V2.15.0 R2/T2.3：与 chunkEntities 同序的向量字面量（null = 该 chunk 降级无向量）
+            List<String> vectorLiterals = new ArrayList<>();
             int embeddedChunks = 0;
-            boolean embeddingDegraded = false;
-            String embeddingError = null;
+            boolean embeddingDegraded = embeddingModel == null;
+            String embeddingError = embeddingModel == null
+                    ? "库级向量模型失效（不存在或类型不符）" : null;
 
             for (int i = 0; i < chunks.size(); i += EMBEDDING_BATCH) {
                 int end = Math.min(i + EMBEDDING_BATCH, chunks.size());
@@ -86,12 +104,14 @@ public class KnowledgeIndexingService {
                 // 检索侧 NULL 向量自然被相似度比较过滤，bm25 路与 RRF 融合不受影响；
                 // 文档状态标记 degraded 可观测，embedding 恢复后重索引补齐向量。
                 List<dev.langchain4j.data.embedding.Embedding> embeddings = List.of();
-                try {
-                    embeddings = modelProviderService.getEmbeddingModel().embedAll(toSegments(batch)).content();
-                } catch (Exception ee) {
-                    embeddingDegraded = true;
-                    embeddingError = ee.getMessage();
-                    log.warn("[async] embedding 失败，本批降级 bm25-only 入库：{}", ee.getMessage());
+                if (embeddingModel != null) {
+                    try {
+                        embeddings = embeddingModel.embedAll(toSegments(batch)).content();
+                    } catch (Exception ee) {
+                        embeddingDegraded = true;
+                        embeddingError = ee.getMessage();
+                        log.warn("[async] embedding 失败，本批降级 bm25-only 入库：{}", ee.getMessage());
+                    }
                 }
 
                 for (int j = 0; j < batch.size(); j++) {
@@ -101,18 +121,37 @@ public class KnowledgeIndexingService {
                     chunk.setContent(batch.get(j));
                     // V2.9.0 R1 T1.1：建索引时同步写入分词文本，供 BM25 路 to_tsvector(simple) 使用
                     chunk.setContentTokens(ChineseTokenizer.tokenize(batch.get(j)));
+                    String vecLiteral = null;
                     if (j < embeddings.size()) {
                         float[] vec = embeddings.get(j).vector();
-                        chunk.setDimension(vec.length);
-                        chunk.setEmbedding(toVectorLiteral(vec));
+                        vecLiteral = toVectorLiteral(vec);
+                        // 主表旧列为固定 vector(1024) typmod：仅 1024 维冗余双写（V16 迁移后废弃，V17 清理）
+                        if (vec.length == LEGACY_EMBEDDING_DIM) {
+                            chunk.setDimension(vec.length);
+                            chunk.setEmbedding(vecLiteral);
+                        }
                         embeddedChunks++;
                     }
                     chunkEntities.add(chunk);
+                    vectorLiterals.add(vecLiteral);
                 }
             }
 
-            for (DocumentChunk chunk : chunkEntities) {
+            // 主表 chunk 行与向量行同批落库（@Async 方法内无显式事务——与既有降级语义一致）
+            for (int k = 0; k < chunkEntities.size(); k++) {
+                DocumentChunk chunk = chunkEntities.get(k);
                 chunkMapper.insertChunk(chunk);
+                String vecLiteral = vectorLiterals.get(k);
+                if (vecLiteral != null) {
+                    com.gewu.module.knowledge.entity.DocumentChunkVector vector =
+                            new com.gewu.module.knowledge.entity.DocumentChunkVector();
+                    vector.setChunkId(chunk.getId());
+                    vector.setLibraryId(doc.getKbId());
+                    vector.setEmbedding(vecLiteral);
+                    vector.setDimension(countDimensions(vecLiteral));
+                    vector.setModelId(modelId);
+                    vectorMapper.insertVector(vector);
+                }
             }
 
             doc.setStatus(2);
@@ -154,6 +193,18 @@ public class KnowledgeIndexingService {
         }
         sb.append(']');
         return sb.toString();
+    }
+
+    /**
+     * V2.15.0：pgvector 文本形式 → 维度（逗号数 + 1）。
+     * 与调用方 float[] 同源，此处仅用于向量行 dimension 列的落库值。
+     */
+    private int countDimensions(String vecLiteral) {
+        int commas = 0;
+        for (int i = 0; i < vecLiteral.length(); i++) {
+            if (vecLiteral.charAt(i) == ',') commas++;
+        }
+        return commas + 1;
     }
 
     private void markFailed(Long docId, String message) {

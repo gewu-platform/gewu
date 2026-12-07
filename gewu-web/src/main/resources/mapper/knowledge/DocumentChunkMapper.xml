@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.knowledge.mapper.DocumentChunkMapper">
+
+    <!--
+      文档分块 Mapper
+      embedding 字段在 SQL 内显式 CAST(... AS vector)，绕过 BaseMapper 默认按 varchar
+      发送导致的类型不匹配。传入的 embedding 必须是 pgvector 合法文本，如 "[0.1,-0.2,...]"。
+    -->
+
+    <select id="selectByDocumentId" resultType="com.gewu.module.knowledge.entity.DocumentChunk">
+        SELECT * FROM document_chunk WHERE document_id = #{documentId} ORDER BY chunk_index
+    </select>
+
+    <!-- 自定义插入：embedding 显式 CAST AS vector（V2.13.0 R2：可空——bm25-only 降级入库时为 NULL 向量） -->
+    <insert id="insertChunk" parameterType="com.gewu.module.knowledge.entity.DocumentChunk"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO document_chunk
+            (document_id, chunk_index, content, content_tokens, embedding, dimension, create_time, update_time)
+        VALUES
+            (#{documentId}, #{chunkIndex}, #{content}, #{contentTokens},
+             CAST(#{embedding} AS vector),
+             #{dimension},
+             COALESCE(#{createTime}, CURRENT_TIMESTAMP),
+             COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
+    </insert>
+
+    <!-- 删除指定文档的全部分块（chunk 物理删除时向量表行经 FK ON DELETE CASCADE 级联清除） -->
+    <delete id="deleteByDocumentId">
+        DELETE FROM document_chunk WHERE document_id = #{documentId}
+    </delete>
+
+    <!-- 基于 pgvector 的余弦相似度检索（<=> 余弦距离，值域 [0,2]；相似度 = 1 - 距离；已过滤软删文档） -->
+    <select id="searchSimilar" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
+        FROM document_chunk dc
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND (1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+        LIMIT #{topK}
+    </select>
+
+    <!-- P8b：限定单文档的相似度检索（编排层 RAG 注入用；V2.15.0 起向量检索主路径走向量表，本查询仅存量兜底） -->
+    <select id="searchSimilarInDocument" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
+        FROM document_chunk dc
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND dc.document_id = #{documentId}
+          AND (1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+        LIMIT #{topK}
+    </select>
+
+    <!-- V2.10.0 R2：游标分批取待回填 chunk（content_tokens IS NULL），按 id 升序 -->
+    <select id="selectWithoutTokens" resultType="com.gewu.module.knowledge.entity.DocumentChunk">
+        SELECT id, content FROM document_chunk
+        WHERE content_tokens IS NULL AND id &gt; #{lastId}
+        ORDER BY id ASC LIMIT #{limit}
+    </select>
+
+    <!-- V2.10.0 R2：回填单条 content_tokens（带 IS NULL 守卫：不覆盖已有 tokens 的行） -->
+    <update id="updateContentTokens">
+        UPDATE document_chunk SET content_tokens = #{contentTokens}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND content_tokens IS NULL
+    </update>
+
+    <!-- V2.10.0 R2：待回填 chunk 总数 -->
+    <select id="countWithoutTokens" resultType="long">
+        SELECT COUNT(*) FROM document_chunk WHERE content_tokens IS NULL
+    </select>
+
+    <!--
+      V2.9.0 R1 T1.1：基于 tsvector/tsquery 的 BM25 关键词召回（ts_rank_cd 排序）。
+      不设相似度阈值，仅按相关性排名取 Top-K；queryTokens 由 ChineseTokenizer 生成，
+      格式为「词1&词2&词3」，避免外部输入直接进入 SQL 语法。
+      documentId 为 null 时检索当前库范围（V2.14.0 起无跨库全库语义），否则限定单文档。
+    -->
+    <select id="searchBm25" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               ts_rank_cd(to_tsvector('simple', dc.content_tokens),
+                          to_tsquery('simple', #{queryTokens})) AS similarity
+        FROM document_chunk dc
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND dc.content_tokens IS NOT NULL
+          AND to_tsvector('simple', dc.content_tokens) @@ to_tsquery('simple', #{queryTokens})
+        <if test="documentId != null">
+          AND dc.document_id = #{documentId}
+        </if>
+        ORDER BY similarity DESC, dc.id ASC
+        LIMIT #{topK}
+    </select>
+
+    <!--
+      V2.14.0 R1/T1.4：限定库列表的相似度检索（多库隔离主入口）。
+      JOIN 兜底保证 chunk 只能命中其所属文档所在库；kbIds 为空时调用方应直接返回空集。
+      V2.15.0 起向量路主查询走 document_chunk_vector 表，本查询保留为旧列兜底。
+    -->
+    <select id="searchSimilarInLibraries" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
+        FROM document_chunk dc
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND kd.kb_id IN
+          <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
+          AND (1 - (dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
+        ORDER BY dc.embedding &lt;=&gt; CAST(#{queryVec} AS vector) ASC
+        LIMIT #{topK}
+    </select>
+
+    <!-- V2.14.0 R1/T1.4：限定库列表的 BM25 关键词召回（与 searchBm25 同构 + kb_id IN） -->
+    <select id="searchBm25InLibraries" resultType="com.gewu.module.knowledge.dto.KnowledgeSearchResult">
+        SELECT dc.id AS chunk_id,
+               dc.document_id AS document_id,
+               dc.chunk_index AS chunk_index,
+               dc.content AS content,
+               kd.file_name AS document_name,
+               ts_rank_cd(to_tsvector('simple', dc.content_tokens),
+                          to_tsquery('simple', #{queryTokens})) AS similarity
+        FROM document_chunk dc
+        JOIN knowledge_document kd ON kd.id = dc.document_id
+        WHERE kd.deleted = 0
+          AND dc.content_tokens IS NOT NULL
+          AND kd.kb_id IN
+          <foreach collection="kbIds" item="kb" open="(" separator="," close=")">#{kb}</foreach>
+          AND to_tsvector('simple', dc.content_tokens) @@ to_tsquery('simple', #{queryTokens})
+        ORDER BY similarity DESC, dc.id ASC
+        LIMIT #{topK}
+    </select>
+
+</mapper>

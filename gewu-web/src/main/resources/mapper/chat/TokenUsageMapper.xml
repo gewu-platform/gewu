@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.chat.mapper.TokenUsageMapper">
+
+    <!-- 会话级统计（input/output/total 求和 + 成本求和） -->
+    <select id="statsBySessionId" resultType="com.gewu.module.chat.entity.TokenUsage">
+        SELECT COALESCE(SUM(input_tokens),0) AS input_tokens,
+               COALESCE(SUM(output_tokens),0) AS output_tokens,
+               COALESCE(SUM(total_tokens),0) AS total_tokens,
+               COALESCE(SUM(cost),0) AS cost
+        FROM token_usage WHERE session_id = #{sessionId}
+    </select>
+
+</mapper>
