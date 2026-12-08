@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **V15 迁移 seed 顺序**：原脚本在存量文档回填 `kb_id='default'` 并加 FK 之前才 seed `knowledge_library` 行，全新库上 FK 校验必然失败（SQL State 23503，冒烟实测）；调整为 seed INSERT 先行 → 回填 → 加 NOT NULL + FK（幂等保留）
+- **V16 迁移索引两处 Docker 冒烟修复**：① DO 块 FOR-IN 游标在目标表未关闭时同会话 CREATE INDEX 同表报 "being used by active queries in this session"（本地烟测库向量行为空未暴露，Docker 库 52 条存量 1024 维触发）——改为先收集维度数组、关游标再建索引；② pgvector HNSW 裸列索引要求固定维度 typmod，无固定维度 embedding 列报 "column does not have dimensions"——索引改为表达式形式 `(embedding::vector(N)) vector_cosine_ops WHERE dimension = N`，检索 XML 同步携带完全相同的表达式 `embedding::vector(${dimension})`（int 参数无注入面）；gewu-init.sql 双轨同步
 
 ## [v2.14.0] - 2026-12-07
 

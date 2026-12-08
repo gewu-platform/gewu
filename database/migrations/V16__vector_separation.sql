@@ -6,10 +6,12 @@
 -- 兼容：document_chunk.embedding / dimension 列本迁移保留不删（双轨迁移纪律，双写期结束后
 --       V17 再清理）；存量向量逐行搬入向量表（library_id 取文档挂库、dimension 取原列、
 --       model_id 标记 'legacy-global' 表示由迁移前全局 embedding 模型生成）。
--- 索引（⚠️ T1.3 行业调研修正）：分维度部分 HNSW 索引（WHERE dimension = N）。检索 SQL 必须
---       显式携带 dimension = ? 谓词——Postgres 计划器仅在查询谓词能蕴含索引谓词时使用部分
---       索引，否则 HNSW 静默退化为顺序扫描。新维度出现时需补建对应部分索引（DO 块按库内
---       实际维度动态生成，幂等）。
+-- 索引（⚠️ T1.3 两轮实施校准 2026-12-08）：分维度**表达式部分 HNSW 索引**
+--       ((embedding::vector(N)) vector_cosine_ops WHERE dimension = N)——pgvector HNSW
+--       裸列索引要求固定维度 typmod，无固定维度列必须走表达式形式；检索 SQL 必须携带
+--       完全相同的表达式 + dimension = ? 谓词，否则计划器无法证明蕴含、索引静默退化
+--       为顺序扫描。新维度出现时需补建对应部分索引（DO 块按库内实际维度动态生成，幂等；
+--       游标未关闭时不能同会话 CREATE INDEX 同表，须先收集维度数组再建）。
 
 -- 1) 库级 embedding 绑定：可空 = 走全局默认 embedding（向后兼容零强制）
 ALTER TABLE knowledge_library ADD COLUMN IF NOT EXISTS embedding_provider_id BIGINT;
