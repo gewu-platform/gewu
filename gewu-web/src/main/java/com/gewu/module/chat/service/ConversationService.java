@@ -627,6 +627,43 @@ public class ConversationService {
         scheduleTitleUpgrade(sessionId, userMessage, assistantReply, modelId);
     }
 
+    /**
+     * V2.16.0：标题升级编排公开入口（Agent 会话模式挂点用）——占位名缺失时用首条
+     * 用户消息补写（从消息表回查），再异步 LLM 升级；已有标题幂等跳过。
+     * AgentService 侧经 Consumer 接线避免模块反向依赖。
+     */
+    public void upgradeSessionTitle(String sessionId) {
+        try {
+            if (!StringUtils.hasText(sessionId)) {
+                return;
+            }
+            ChatSession session = sessionService.getSession(sessionId);
+            if (session == null) {
+                return;
+            }
+            if (StringUtils.hasText(session.getRemark())) {
+                return; // 已有标题（占位/已升级/用户已改名），幂等跳过
+            }
+            // 从消息表回查首条用户消息生成占位名（Agent 链路拿不到当前消息文本，回查最稳）
+            List<ChatMessage> msgs = messageService.getMessagesBySessionId(sessionId);
+            String firstUser = msgs.stream()
+                    .filter(m -> "user".equals(m.getRole()))
+                    .map(ChatMessage::getContent)
+                    .filter(StringUtils::hasText)
+                    .findFirst().orElse(null);
+            String placeholder = ChatSessionService.buildPlaceholderTitle(firstUser);
+            sessionService.renameSession(sessionId, placeholder);
+            String replyHint = msgs.stream()
+                    .filter(m -> "assistant".equals(m.getRole()))
+                    .map(ChatMessage::getContent)
+                    .filter(StringUtils::hasText)
+                    .findFirst().orElse(null);
+            scheduleTitleUpgrade(sessionId, firstUser != null ? firstUser : placeholder, replyHint, session.getModel());
+        } catch (Exception e) {
+            log.info("Agent 会话标题升级编排失败（不影响主流程）：sessionId={}, err={}", sessionId, e.getMessage());
+        }
+    }
+
     /** V2.16.0 T2：异步 LLM 标题生成 + T3 CAS 写入（10s 超时，失败/超时静默保留占位名） */
     private void scheduleTitleUpgrade(String sessionId, String userMessage,
                                       String assistantReply, String modelId) {
