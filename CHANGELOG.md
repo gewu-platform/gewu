@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.16.0] - 2026-12-09
+
+### Added
+- **会话标题自动升级（T1/T2/T3，grilling 六问共识）**：新会话首条 exchange 时后端写占位名（首条用户消息前 12 码点，按码点截断不切 emoji，空回退 'New Session'）——用户发送瞬间会话列表即显示有意义名字，取代原前端硬编码 PATCH 'New Session'；首条回复成功完成后异步用 LLM（会话自身模型，10s 超时）生成 ≤12 字标题，清洗（strip 引号/书名号/"标题："前缀/末尾标点，20 字符保险丝）后 CAS 升级（`UPDATE ... WHERE remark = 占位名`——防覆盖手动改名 + 防重复生成，无需标记列）；失败/超时静默保留占位名，不重试、不阻塞回复流
+- **前端标题升级延迟刷新（T4）**：首条回复 done 事件后约 6s 单次 force 刷新会话列表（复用 loadSessions 去重闸门，组件卸载取消）；切会话/发下一条/重进页面均有现成刷新兜底，不做 SSE 推送
+- Agent 子代理内部工作会话不参与标题升级（工作型会话无需用户友好标题，业界口径）
+
+### Changed
+- `ChatSessionService` 新增 `buildPlaceholderTitle`/`sanitizeLlmTitle`/`upgradeTitleIfPlaceholder`；`ConversationService` 流式入口写占位名 + saveExchangeAndStats 汇合点触发升级（sync/stream 两路覆盖）
+
+### Tests
+- 新增 12 用例（341 全绿）：占位名截断/码点安全/空回退 ×5、CAS 命中/防覆盖/WHERE 锚点 ×3、标题清洗 ×4
+
 ## [v2.15.0] - 2026-12-08
 
 ### Added

@@ -68,7 +68,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| PATCH | `/session/{sessionId}/title` | 重命名会话（body: remark） |
+| PATCH | `/session/{sessionId}/title` | 重命名会话（body: remark）。**V2.16.0 标题自动升级**：新会话首条 exchange 时后端自动写占位名（首条用户消息前 12 字符）；首条回复成功完成后异步用 LLM 生成 ≤12 字标题并 CAS 升级（仅当 remark 仍等于占位名，用户已手动改名则永不覆盖）；失败/超时（10s）静默保留占位名。Agent 子代理内部工作会话不参与标题升级 |
 | PATCH | `/session/{sessionId}/group` | 设置分组（body: groupName） |
 | DELETE | `/groups/{groupName}` | 解散分组（会话回落「默认」） |
 | GET | `/groups` | 分组列表 |

@@ -182,6 +182,96 @@ public class ChatSessionService extends ServiceImpl<ChatSessionMapper, ChatSessi
     }
 
     /**
+     * V2.16.0 T1：占位名 = 首条用户消息前 {@value #PLACEHOLDER_MAX_CHARS} 字符（按码点截断，
+     * 不切半个 emoji 代理对）；trim 后为空回退 'New Session'（V2.8.1 默认名口径延续）。
+     * 取代原前端硬编码 PATCH 'New Session'——占位名由后端在首条 exchange 时写入。
+     */
+    static final int PLACEHOLDER_MAX_CHARS = 12;
+    static final String DEFAULT_SESSION_TITLE = "New Session";
+
+    public static String buildPlaceholderTitle(String firstUserMessage) {
+        if (firstUserMessage == null) {
+            return DEFAULT_SESSION_TITLE;
+        }
+        String trimmed = firstUserMessage.trim();
+        if (trimmed.isEmpty()) {
+            return DEFAULT_SESSION_TITLE;
+        }
+        // 按码点截断：避免切碎 emoji 等增补平面字符的代理对
+        int charCount = trimmed.codePointCount(0, trimmed.length());
+        int limit = Math.min(charCount, PLACEHOLDER_MAX_CHARS);
+        return trimmed.substring(0, trimmed.offsetByCodePoints(0, limit));
+    }
+
+    /**
+     * V2.16.0 T2：LLM 标题清洗——strip 引号/书名号包裹与"标题："前缀及末尾标点，
+     * 超 {@value #LLM_TITLE_MAX_CHARS} 字符截断（模型不听话的保险丝）；清洗后为空返回
+     * null（调用方放弃写入，保留占位名）。
+     */
+    static final int LLM_TITLE_MAX_CHARS = 20;
+
+    public static String sanitizeLlmTitle(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String s = raw.trim();
+        // strip 包裹符（成对出现时剥首尾）
+        String[] pairs = {"\"", "\"", "「", "」", "《", "》", "'", "'"};
+        boolean changed = true;
+        while (changed && s.length() >= 2) {
+            changed = false;
+            for (int i = 0; i < pairs.length; i += 2) {
+                if (s.startsWith(pairs[i]) && s.endsWith(pairs[i + 1]) && s.length() >= 2) {
+                    s = s.substring(1, s.length() - 1).trim();
+                    changed = true;
+                }
+            }
+        }
+        // strip "标题：" / "标题:" 前缀
+        if (s.startsWith("标题：")) {
+            s = s.substring(3).trim();
+        } else if (s.startsWith("标题:")) {
+            s = s.substring(3).trim();
+        }
+        // strip 末尾句读
+        while (!s.isEmpty() && "。，！？!.,；;、~～".indexOf(s.charAt(s.length() - 1)) >= 0) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (s.isEmpty()) {
+            return null;
+        }
+        int charCount = s.codePointCount(0, s.length());
+        if (charCount > LLM_TITLE_MAX_CHARS) {
+            s = s.substring(0, s.offsetByCodePoints(0, LLM_TITLE_MAX_CHARS));
+        }
+        return s;
+    }
+
+    /**
+     * V2.16.0 T3：CAS 标题升级——仅当 remark 仍等于占位名时写入 LLM 标题。
+     * affected=0 说明用户已手动改名（或标题已升级），放弃写入；兼任"只生成一次"闸门，
+     * 无需独立标记列。
+     *
+     * @return true=写入成功；false=放弃（用户已改名/占位名已不在）
+     */
+    @Transactional
+    public boolean upgradeTitleIfPlaceholder(String sessionId, String placeholder, String llmTitle) {
+        LambdaUpdateWrapper<ChatSession> uw = new LambdaUpdateWrapper<ChatSession>()
+                .eq(ChatSession::getId, sessionId)
+                .eq(ChatSession::getRemark, placeholder)
+                .set(ChatSession::getRemark, llmTitle)
+                // update_time 无 ON UPDATE 触发器（仅 insert DEFAULT），显式赋值维持列表按活跃排序语义
+                .set(ChatSession::getUpdateTime, java.time.LocalDateTime.now());
+        int affected = baseMapper.update(null, uw);
+        if (affected > 0) {
+            log.info("会话标题已升级：sessionId={}, '{}' -> '{}'", sessionId, placeholder, llmTitle);
+        } else {
+            log.info("会话标题升级跳过（占位名已不在，可能用户已手动改名）：sessionId={}", sessionId);
+        }
+        return affected > 0;
+    }
+
+    /**
      * T2.2 归组 / T2.3 移组
      */
     public void setSessionGroup(String sessionId, String groupName) {
