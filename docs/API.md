@@ -47,7 +47,7 @@
 | POST | `/session/active` | 获取或创建（幂等复用） |
 | GET | `/sessions` | 会话列表 |
 | GET | `/session/{id}` | 会话详情 |
-| GET | `/session/{id}/messages` | 历史消息（V2.13.2：assistant 消息携带 `evidence` 溯源证据 JSON 数组） |
+| GET | `/session/{id}/messages` | 历史消息（V2.13.2：assistant 消息携带 `evidence` 溯源证据 JSON 数组；V2.16.0：证据条目含 `verifiedConfidence` 引证置信信号，`content` 已剥离越界 `[n]` 引用） |
 | GET | `/session/{id}/stats` | 会话 token 统计 |
 | DELETE | `/session/{id}` | 删除会话（**级联删除其全部派生子会话与子消息**，V2.8.1；子会话无子级，单层遍历） |
 | POST | `/session/{id}/clear` | 清空历史 |
@@ -115,8 +115,8 @@
 | `action` | toolName, toolInput, iteration | 调用工具 |
 | `tool_result` | toolName, content, iteration | 工具观察结果 |
 | `approval_required` | toolCallId, toolName, toolInput | 工具需审批（等待期服务端发 `ping` 心跳） |
-| `rag` | ragHits, evidence?, run? | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败；V2.9.1 起带 evidence/run，V2.11.0 R5 起 run 附带 `knowledgeScope{source,knowledgeBaseIds,documentIds}` 与 `skillIds` 绑定清单（前端 RunCard「本次绑定」展示行随本批次落地，无绑定数据不渲染） |
-| `done` | content, iteration, toolsUsed, modelId, inputTokens?, outputTokens? | 终态（会话模式带累计 token） |
+| `rag` | ragHits, evidence?, run? | RAG 注入：>0 命中 / 0 无命中 / -1 检索失败；V2.9.1 起带 evidence/run，V2.11.0 R5 起 run 附带 `knowledgeScope{source,knowledgeBaseIds,documentIds}` 与 `skillIds` 绑定清单（前端 RunCard「本次绑定」展示行随本批次落地，无绑定数据不渲染）；V2.16.0 起证据条目携带 `verifiedConfidence`（`high`/`low`，引证防线②轻量校验信号，前端低置信证据打「待验证」徽标） |
+| `done` | content, iteration, toolsUsed, modelId, inputTokens?, outputTokens? | 终态（会话模式带累计 token；V2.16.0 引证防线①：content 中越界 `[n]` 引用（n > 证据条数）已在服务端剥除，落库与推送同源） |
 | `ping` | — | 心跳保活 |
 | `error` | content | 出错（流不中断，前端提示） |
 | `subagent_started` | runId, workerAgentId, childSessionId, content（task 摘要）, startedAt | **V2.10.0 R1** 子 Agent 派发受理（每子任务独立 runId） |
@@ -159,7 +159,7 @@
 | PUT | `/definitions/{id}/enabled` | 启停（query 参数 enabled=true/false） |
 | POST | `/definitions/reload` | 热重载 |
 
-定义 `config` 核心字段：`modelId`（绑定的对话模型名，V2.14.0 起失效回退激活模型并告警，不再抛错）、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`knowledgeBaseIds`（库级绑定，V2.14.0 起指向真实知识库实体 `knowledge_library`，可多选；`"default"` 即默认库业务键）、`ragTopK`（1-10，默认 4）、`ragSimilarityThreshold`（V2.14.0 Agent 级相似度阈值，0~1，null=走全局配置）。
+定义 `config` 核心字段：`modelId`（绑定的对话模型名，V2.14.0 起失效回退激活模型并告警，不再抛错）、`maxIterations`、`temperature`、`maxTokens`、`requireApproval`（null=继承工具级 / true / false）、`knowledgeDocumentIds`（T5 定义级知识库绑定，请求级缺省时回退）、`knowledgeBaseIds`（库级绑定，V2.14.0 起指向真实知识库实体 `knowledge_library`，可多选；`"default"` 即默认库业务键）、`ragTopK`（1-10，默认 4）、`ragSimilarityThreshold`（V2.14.0 Agent 级相似度阈值，0~1，null=走全局配置）、`citationGate`（V2.16.0 Agent 级引证质量门槛，0~1，null=全局默认 0.55——绝对阈值随 embedding 模型漂移，库级绑定后可按库校准）。
 
 **V2.11.0 P2 新增配置（均为 null/空 = 旧行为，服务端强制，前端仅展示）**：
 
