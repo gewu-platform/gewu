@@ -75,7 +75,8 @@ class AgentServiceUnattendedDispatchTest {
                 mock(SubAgentLifecyclePublisher.class), mock(AgentKnowledgeScopeResolver.class),
                 new SandboxPathGuard(), auditService, mock(AgentExecutionService.class),
                 mock(SkillLibraryService.class),
-                mock(com.gewu.infrastructure.pii.PiiRedactionService.class));
+                mock(com.gewu.infrastructure.pii.PiiRedactionService.class),
+                mock(com.gewu.module.chat.service.ConversationService.class));
         // init() 构造审批协调器（restorePending 走 mock executionService，默认返回 0）
         service.init();
     }

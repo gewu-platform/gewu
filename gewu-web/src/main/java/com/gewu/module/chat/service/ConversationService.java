@@ -47,6 +47,17 @@ public class ConversationService {
     private final FileStorage fileStorage;
     /** V2.5.0 M2：文档文本抽取（复用知识库解析器，不新建重复实现） */
     private final DocumentParseService documentParseService;
+    /** V2.16.0 T2：会话标题异步生成（@Resource by-name 注入 memoryExecutor；轻量池，失败静默） */
+    @jakarta.annotation.Resource
+    private java.util.concurrent.Executor memoryExecutor;
+
+    /** V2.16.0 T2：标题生成 prompt——只输出标题文本（≤12 字、无引号、无标点结尾） */
+    static final String TITLE_PROMPT_TEMPLATE =
+            "请为下面的对话拟一个不超过12个字的标题。只输出标题文本本身：不要引号、不要书名号、"
+                    + "不要'标题：'前缀、不要句末标点。\\n\\n用户：%s\\n\\n助手：%s";
+
+    /** V2.16.0 T2：标题生成 LLM 请求超时（秒）——超时/失败静默保留占位名 */
+    static final long TITLE_TIMEOUT_SECONDS = 10;
 
     /**
      * 创建新会话
@@ -465,6 +476,10 @@ public class ConversationService {
                 UUID.randomUUID().toString(), userId
         );
 
+        // V2.16.0 T1：流式路径占位名在入口写（同步）——用户发送瞬间会话列表即显示有意义的名字；
+        // LLM 标题升级在 onCompleteResponse 的 saveExchangeAndStats 里触发（此处 assistantReply 尚不存在）
+        writePlaceholderIfNeeded(sessionId, message);
+
         Sinks.Many<String> sink = Sinks.many().unicast().onBackpressureBuffer();
         // V2.13.1：登记在途生成——刷新后前端可查询「正在生成」状态（流完成/失败时注销）
         streamProgressService.start(sessionId);
@@ -574,7 +589,123 @@ public class ConversationService {
                 sessionId, latency, inputTokens, outputTokens);
         // V1.1.0 C1/T1.4：子会话完成后自动回传结果摘要到父会话（sync/stream 两路汇合点，只向上一层）
         propagateToParent(sessionId, replyText);
+        // V2.16.0 T1/T2：标题升级（sync 路径 saveUserMessage=true；流式路径入口已处理占位名，
+        // 此处 saveUserMessage=false 会话 remark 已有占位名，maybeWrite 幂等跳过）
+        maybeWritePlaceholderAndScheduleUpgrade(sessionId, userMessage, replyText, modelId);
         return replyText;
+    }
+
+    /**
+     * V2.16.0 T1：占位名写入（幂等）——remark 为空时写首条用户消息前 12 码点。
+     * 已有标题（占位名已写/用户已改名/历史会话）跳过，零开销。
+     *
+     * @return 本次是否新写了占位名（写过的轮次返回 false）
+     */
+    private boolean writePlaceholderIfNeeded(String sessionId, String userMessage) {
+        try {
+            ChatSession session = sessionService.getSession(sessionId);
+            if (session == null || org.springframework.util.StringUtils.hasText(session.getRemark())) {
+                return false;
+            }
+            sessionService.renameSession(sessionId, ChatSessionService.buildPlaceholderTitle(userMessage));
+            return true;
+        } catch (Exception e) {
+            log.info("会话标题占位写入失败（不影响主流程）：sessionId={}, err={}", sessionId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * V2.16.0 T1/T2：标题升级编排（saveExchangeAndStats 汇合点调用）。
+     *
+     * <p>占位名缺失时先补写（LlmTitle 升级需要占位名做 CAS 锚点——历史存量会话 remark 为
+     * NULL 也会在首条回复完成后获得占位名，再升级为 LLM 标题）；已有标题则幂等跳过。</p>
+     */
+    private void maybeWritePlaceholderAndScheduleUpgrade(String sessionId, String userMessage,
+                                                         String assistantReply, String modelId) {
+        writePlaceholderIfNeeded(sessionId, userMessage);
+        scheduleTitleUpgrade(sessionId, userMessage, assistantReply, modelId);
+    }
+
+    /**
+     * V2.16.0：标题升级编排公开入口（Agent 会话模式挂点用）——占位名缺失时用首条
+     * 用户消息补写（从消息表回查），再异步 LLM 升级；已有标题幂等跳过。
+     * AgentService 侧经 Consumer 接线避免模块反向依赖。
+     */
+    public void upgradeSessionTitle(String sessionId) {
+        try {
+            if (!StringUtils.hasText(sessionId)) {
+                return;
+            }
+            ChatSession session = sessionService.getSession(sessionId);
+            if (session == null) {
+                return;
+            }
+            if (StringUtils.hasText(session.getRemark())) {
+                return; // 已有标题（占位/已升级/用户已改名），幂等跳过
+            }
+            // 从消息表回查首条用户消息生成占位名（Agent 链路拿不到当前消息文本，回查最稳）
+            List<ChatMessage> msgs = messageService.getMessagesBySessionId(sessionId);
+            String firstUser = msgs.stream()
+                    .filter(m -> "user".equals(m.getRole()))
+                    .map(ChatMessage::getContent)
+                    .filter(StringUtils::hasText)
+                    .findFirst().orElse(null);
+            String placeholder = ChatSessionService.buildPlaceholderTitle(firstUser);
+            sessionService.renameSession(sessionId, placeholder);
+            String replyHint = msgs.stream()
+                    .filter(m -> "assistant".equals(m.getRole()))
+                    .map(ChatMessage::getContent)
+                    .filter(StringUtils::hasText)
+                    .findFirst().orElse(null);
+            scheduleTitleUpgrade(sessionId, firstUser != null ? firstUser : placeholder, replyHint, session.getModel());
+        } catch (Exception e) {
+            log.info("Agent 会话标题升级编排失败（不影响主流程）：sessionId={}, err={}", sessionId, e.getMessage());
+        }
+    }
+
+    /** V2.16.0 T2：异步 LLM 标题生成 + T3 CAS 写入（10s 超时，失败/超时静默保留占位名） */
+    private void scheduleTitleUpgrade(String sessionId, String userMessage,
+                                      String assistantReply, String modelId) {
+        ChatSession session = sessionService.getSession(sessionId);
+        if (session == null || !org.springframework.util.StringUtils.hasText(session.getRemark())) {
+            return; // 无占位名基准（理论不可达，防御）——CAS 无锚点
+        }
+        String placeholder = session.getRemark();
+        memoryExecutor.execute(() -> {
+            java.util.concurrent.ExecutorService worker =
+                    java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                String prompt = String.format(TITLE_PROMPT_TEMPLATE,
+                        truncateForPrompt(userMessage), truncateForPrompt(assistantReply));
+                java.util.concurrent.Future<String> future = worker.submit(() ->
+                        langChain4jConfig.getChatModel(modelId)
+                                .chat(dev.langchain4j.data.message.SystemMessage.from(prompt))
+                                .aiMessage().text());
+                String raw = future.get(TITLE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+                String title = ChatSessionService.sanitizeLlmTitle(raw);
+                if (title == null) {
+                    log.info("标题生成结果清洗后为空，保留占位名：sessionId={}", sessionId);
+                    return;
+                }
+                sessionService.upgradeTitleIfPlaceholder(sessionId, placeholder, title);
+            } catch (java.util.concurrent.TimeoutException e) {
+                log.info("标题生成超时（>{}s，静默保留占位名）：sessionId={}", TITLE_TIMEOUT_SECONDS, sessionId);
+            } catch (Exception e) {
+                log.info("标题生成失败（静默保留占位名）：sessionId={}, err={}", sessionId, e.getMessage());
+            } finally {
+                worker.shutdownNow();
+            }
+        });
+    }
+
+    /** V2.16.0：标题 prompt 输入截断（首条消息/回复过长时只取前 500 字符，控制 token） */
+    private static String truncateForPrompt(String s) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.trim();
+        return t.length() > 500 ? t.substring(0, 500) : t;
     }
 
     /**

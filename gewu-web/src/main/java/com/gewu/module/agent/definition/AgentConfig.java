@@ -57,6 +57,13 @@ public class AgentConfig {
      */
     private Double ragSimilarityThreshold;
 
+    /**
+     * V2.16.0 引证门槛③（弹性校准）：Agent 级引证质量门槛覆写（0~1，null = 全局默认 0.55）。
+     * 绝对阈值在不同 embedding 模型下分数分布会漂移（BGE 类模型分数集中在 0.5~0.65，
+     * 业界建议按库的分数分布校准）——库级 embedding 绑定（V2.15.0）后不同库可配不同门槛。
+     */
+    private Double citationGate;
+
     // ==================== V2.11.0 P2：R3 工具权限策略 ====================
 
     /**
