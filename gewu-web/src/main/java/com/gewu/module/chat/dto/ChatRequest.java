@@ -58,6 +58,15 @@ public class ChatRequest {
     private String systemPrompt;
 
     /**
+     * 客户端消息唯一 ID（可选，UUID）：服务端幂等去重闸门。
+     *
+     * <p>背景：实测外部来源（浏览器扩展/代理层）真实重复 POST 同一消息（request_id 各异），
+     * 前端代码无重发逻辑；服务端按此 ID 在短窗口内拒收重复请求，双写 user 消息无从发生。
+     * 未携带时后端直接放行（向后兼容）。</p>
+     */
+    private String clientMsgId;
+
+    /**
      * 指定模型 ID（可选，为空用当前激活模型）
      */
     private String model;

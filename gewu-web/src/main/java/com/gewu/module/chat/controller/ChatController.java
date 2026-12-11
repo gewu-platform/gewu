@@ -141,6 +141,14 @@ public class ChatController {
         if (!StringUtils.hasText(request.getMessage())) {
             throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "消息内容不能为空");
         }
+        // V2.13.2 配套：clientMsgId 幂等去重——窗口内同 ID 重复 POST（外部重放/双触发）直接拒收，
+        // 防 user 消息双写；未携带 ID 的旧客户端放行（向后兼容）
+        if (!streamProgressService.tryRegisterClientMsgId(request.getClientMsgId())) {
+            log.warn("clientMsgId 重复请求拒收：sessionId={}, clientMsgId={}, messageLength={}",
+                    request.getSessionId(), request.getClientMsgId(),
+                    request.getMessage() != null ? request.getMessage().length() : 0);
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "重复的请求，请勿重复发送");
+        }
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
