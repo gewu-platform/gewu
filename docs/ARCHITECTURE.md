@@ -148,6 +148,12 @@ AgentStreamResponse（十类 SSE 事件，向后兼容契约）
 
 **零改变红线**：全部新配置为 null/空即旧行为——同步派发语义不变（子 Agent 仍强制免审批、 policy 不覆盖），P8b 无绑定时不注入；`KnowledgeBaseService.search()` 全库检索语义不变。
 
+**引证防线三件套与会话标题自动升级（V2.16.0 已落地）**：
+
+- **引证防线（AgentService）**：① 回答落库前 `stripOutOfRangeCitations`——正文 `[n]` 中 n > 实际证据数的引用剥除（无证据全剥；Markdown 链接内 `[n]` 不受影响，与渲染层语义对齐），落库与推送同源，刷新后仍是干净文本；② 证据卡携带 `verifiedConfidence`（high/low）——rerank 分 ≥0.3 或相似分 ≥ 门槛+0.05 判 high，否则 low（前端低置信证据打「待验证」徽标，提示非阻断）；③ `AgentConfig.citationGate`（Agent 级覆写，null=全局默认 0.55）——绝对阈值随 embedding 模型分数分布漂移，支持按库校准，库级绑定/纯文档绑定两路统一生效。全量引证校验（NLI/LLM-as-judge 逐条 entailment）列 ROADMAP 候选，轻量 rerank 方案先行。
+- **会话标题自动升级（ChatSessionService + ConversationService）**：新会话首条 exchange 入口写占位名（首条用户消息前 12 码点，码点截断不切 emoji，空回退 'New Session'）；首条回复成功完成后异步用 LLM（会话自身模型，10s 超时）生成 ≤12 字标题，清洗（strip 引号/书名号/"标题："前缀/末尾标点，20 字符保险丝）后 **CAS 升级**（`UPDATE ... WHERE remark = 占位名`——防覆盖手动改名 + 防重复生成，无需标记列）；失败/超时静默保留占位名，不重试不阻塞回复流；前端首条回复 done 后约 6s 单次延迟刷新会话列表（漏刷无损，切会话/下一条均有现成刷新兑底）；Agent 子代理内部工作会话不参与升级。
+- **流式消息幂等去重（clientMsgId，2026-12-11 补充）**：实测外部来源（浏览器扩展/代理层）真实重复 POST 同一消息致 user 双写（request_id 各异，前端无重发逻辑）——前端 `sendMessageStream` 每次发送生成 `clientMsgId`，`ChatController` 流式入口在配额闸门前调 `StreamProgressService.tryRegisterClientMsgId`（ConcurrentHashMap putIfAbsent 原子登记，2 分钟 TTL 窗口内同 ID 拒收 + WARN 留痕，空 ID 放行向后兼容）；仅流式端点接入，同步/命令端点不扩散。
+
 ## 异步派发与通用任务运行时（V2.11.0 R1）
 
 新能力：子 Agent 派发从「同步阻塞」扩展为「同步（默认，语义零改变）+ 异步（可选）」双模。
