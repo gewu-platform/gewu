@@ -27,6 +27,8 @@ public class UserController {
 
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
+    /** P0/sec-09：改密后失效全部 token */
+    private final com.gewu.module.auth.service.SysTokenService sysTokenService;
 
     /**
      * 获取当前用户信息
@@ -69,7 +71,9 @@ public class UserController {
     }
 
     /**
-     * 更改密码
+     * 更改密码。
+     * P0/sec-09 加固：改密成功后失效该用户全部 token（全端下线，对齐 ARCHITECTURE.md 安全模型声明）；
+     * 新密码强度校验（≥8 位且含字母与数字）。
      */
     @PutMapping("/password")
     public R<Void> changePassword(
@@ -87,12 +91,32 @@ public class UserController {
             throw new BizException(ErrorCode.UNAUTHORIZED.getCode(), "原密码不正确");
         }
 
+        // P0/sec-09：密码强度校验
+        validatePasswordStrength(request.getNewPassword());
+
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setUpdateTime(LocalDateTime.now());
         userService.updateById(user);
 
-        log.info("用户密码更改成功: {}", username);
-        return R.success("密码更改成功", null);
+        // P0/sec-09：全端下线——已泄露的旧 token 改密后立即失效
+        sysTokenService.invalidateAllByUserId(user.getId());
+
+        log.info("用户密码更改成功(全部 token 已失效): {}", username);
+        return R.success("密码更改成功，所有设备已退出登录，请重新登录", null);
+    }
+
+    /**
+     * P0/sec-09：密码强度——长度 ≥8 且同时含字母与数字
+     */
+    private void validatePasswordStrength(String password) {
+        if (password == null || password.length() < 8) {
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "密码长度至少 8 位");
+        }
+        boolean hasLetter = password.chars().anyMatch(Character::isLetter);
+        boolean hasDigit = password.chars().anyMatch(Character::isDigit);
+        if (!hasLetter || !hasDigit) {
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "密码需同时包含字母和数字");
+        }
     }
 
     /**

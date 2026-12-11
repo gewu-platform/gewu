@@ -26,6 +26,76 @@ import java.util.Map;
 public class KnowledgeLibraryController {
 
     private final KnowledgeLibraryService libraryService;
+    /** P0/sec-08：归属校验依赖的权限工具 */
+    private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
+
+    /**
+     * P0/sec-08：库更新仅创建人或 ADMIN
+     */
+    @PutMapping("/{id}")
+    public R<KnowledgeLibrary> update(@PathVariable String id, @RequestBody LibrarySaveRequest req) {
+        ensureLibraryOwner(id);
+        try {
+            return R.success(libraryService.updateLibrary(id, req.getName(), req.getDescription(),
+                    req.getEmbeddingProviderId()));
+        } catch (IllegalArgumentException e) {
+            return R.error(e.getMessage());
+        }
+    }
+
+    /** P0/sec-08：清空库级向量模型绑定仅创建人或 ADMIN */
+    @PostMapping("/{id}/clear-embedding")
+    public R<KnowledgeLibrary> clearEmbedding(@PathVariable String id) {
+        ensureLibraryOwner(id);
+        try {
+            return R.success(libraryService.clearEmbeddingProvider(id));
+        } catch (IllegalArgumentException e) {
+            return R.error(e.getMessage());
+        }
+    }
+
+    /**
+     * P0/sec-08：删库仅创建人或 ADMIN（默认库/评测库保护在 service 层保持不变）
+     */
+    @DeleteMapping("/{id}")
+    public R<Map<String, Object>> delete(@PathVariable String id) {
+        ensureLibraryOwner(id);
+        try {
+            int removed = libraryService.deleteLibrary(id);
+            Map<String, Object> data = new HashMap<>();
+            data.put("removedDocuments", removed);
+            return R.success("知识库已删除（含 " + removed + " 篇文档一并停用）", data);
+        } catch (IllegalArgumentException e) {
+            return R.error(e.getMessage());
+        } catch (IllegalStateException e) {
+            // 默认库/评测库保护：语义上等价 403（R 统一返回无状态码分层，错误文案明示）
+            return R.error(e.getMessage());
+        }
+    }
+
+    /** P0/sec-08：库归属闸门——创建人或 ADMIN（seed 固定库 createdBy 可能为 system，仅 ADMIN 可改） */
+    private void ensureLibraryOwner(String id) {
+        if (usageQuotaService.isCurrentUserAdmin()) {
+            return;
+        }
+        KnowledgeLibrary lib = libraryService.getById(id);
+        if (lib == null) {
+            throw new com.gewu.common.BizException(404, "知识库不存在: " + id);
+        }
+        String current = currentUsername();
+        if (lib.getCreatedBy() == null || current == null || !lib.getCreatedBy().equals(current)) {
+            throw new com.gewu.common.BizException(403, "仅知识库创建人或管理员可执行此操作");
+        }
+    }
+
+    private String currentUsername() {
+        Authentication auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getName())) {
+            return null;
+        }
+        return auth.getName();
+    }
 
     @Data
     public static class LibrarySaveRequest {
@@ -71,40 +141,5 @@ public class KnowledgeLibraryController {
         data.put("library", lib);
         data.put("documentCount", libraryService.countDocuments(id));
         return R.success(data);
-    }
-
-    @PutMapping("/{id}")
-    public R<KnowledgeLibrary> update(@PathVariable String id, @RequestBody LibrarySaveRequest req) {
-        try {
-            return R.success(libraryService.updateLibrary(id, req.getName(), req.getDescription(),
-                    req.getEmbeddingProviderId()));
-        } catch (IllegalArgumentException e) {
-            return R.error(e.getMessage());
-        }
-    }
-
-    /** V2.15.0 R2：清空库级向量模型绑定（回退全局默认） */
-    @PostMapping("/{id}/clear-embedding")
-    public R<KnowledgeLibrary> clearEmbedding(@PathVariable String id) {
-        try {
-            return R.success(libraryService.clearEmbeddingProvider(id));
-        } catch (IllegalArgumentException e) {
-            return R.error(e.getMessage());
-        }
-    }
-
-    @DeleteMapping("/{id}")
-    public R<Map<String, Object>> delete(@PathVariable String id) {
-        try {
-            int removed = libraryService.deleteLibrary(id);
-            Map<String, Object> data = new HashMap<>();
-            data.put("removedDocuments", removed);
-            return R.success("知识库已删除（含 " + removed + " 篇文档一并停用）", data);
-        } catch (IllegalArgumentException e) {
-            return R.error(e.getMessage());
-        } catch (IllegalStateException e) {
-            // 默认库/评测库保护：语义上等价 403（R 统一返回无状态码分层，错误文案明示）
-            return R.error(e.getMessage());
-        }
     }
 }

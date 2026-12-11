@@ -100,6 +100,8 @@ services:
       GEWU_STORAGE_SECRET_KEY: ${GEWU_STORAGE_SECRET_KEY:?请在 .env 设置 GEWU_STORAGE_SECRET_KEY}
       # JWT（生产必须改随机值）
       JWT_SECRET: ${GEWU_JWT_SECRET:?请在 .env 设置 GEWU_JWT_SECRET}
+      # P0/sec-03：模型密钥加密密钥（缺失时应用在 prod profile 下拒绝启动）
+      GEWU_ENCRYPT_KEY: ${GEWU_ENCRYPT_KEY:?请在 .env 设置 GEWU_ENCRYPT_KEY（openssl rand -base64 48）}
       # 模型 Key：T3 seed 依赖——首次启动时导入 llm_provider 表（llm_provider 为空且 yml 缺 key 时对话不可用）
       # .env 的 VOLC_API_KEY 为 seed 数据源；部署后可在网页「设置→模型配置」随时覆盖（写库持久化）
       VOLC_API_KEY: ${VOLC_API_KEY:-}

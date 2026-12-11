@@ -44,4 +44,7 @@ public class WorkflowRuntimeEntity implements Serializable {
     private LocalDateTime endTime;
 
     private Long durationMs;
+
+    /** P0/mid-06：触发用户 ID（NULL=历史遗留，仅 ADMIN 可见） */
+    private Long triggeredBy;
 }

@@ -34,6 +34,8 @@ services:
       GEWU_STORAGE_SECRET_KEY: ${GEWU_STORAGE_SECRET_KEY:?请在 .env 设置 GEWU_STORAGE_SECRET_KEY}
       # ---------- JWT ----------
       JWT_SECRET: ${GEWU_JWT_SECRET:?请在 .env 设置 GEWU_JWT_SECRET}
+      # P0/sec-03：模型密钥加密密钥（缺失时应用在 prod profile 下拒绝启动）
+      GEWU_ENCRYPT_KEY: ${GEWU_ENCRYPT_KEY:?请在 .env 设置 GEWU_ENCRYPT_KEY（openssl rand -base64 48）}
       JAVA_OPTS: ${GEWU_JAVA_OPTS:--Xms512m -Xmx1024m}
       # ---------- 模型 API Key（V2.13.1 补传：yml 引用 NEWAPI_API_KEY，此前未透传导致 newapi 模型 401） ----------
       NEWAPI_API_KEY: ${NEWAPI_API_KEY:-}

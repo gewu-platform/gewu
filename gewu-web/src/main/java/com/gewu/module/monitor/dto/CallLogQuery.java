@@ -39,4 +39,9 @@ public class CallLogQuery {
      * 状态：success/error/timeout
      */
     private String status;
+
+    /**
+     * P0/sec-07：用户过滤（服务端注入；普通用户强制为自己的 userId，请求字段不受信任）
+     */
+    private Long userId;
 }

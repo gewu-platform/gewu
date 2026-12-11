@@ -103,8 +103,12 @@ sudo cp -r dist/* /var/www/gewu/
 ```bash
 cd ../gewu
 cp .env.example .env
-vi .env   # 必改：GEWU_DB_PASSWORD、GEWU_JWT_SECRET
+vi .env   # 必改：GEWU_DB_PASSWORD、GEWU_JWT_SECRET、GEWU_ENCRYPT_KEY
 ```
+
+> ⚠️ **P0/sec-03（2026-12-11）**：`GEWU_ENCRYPT_KEY` 已升级为强制项——两个 compose 文件均用 `:?`
+> 强制从 `.env` 注入；prod profile 下未配置时 `GewuCrypto` 直接拒绝加解密（fail-fast）。
+> 若库中已有用旧开发密钥加密的模型 Key，首次配置真实密钥后需在「设置→模型配置」重新保存各 API Key。
 
 > V2.9.0 R1 混合召回：`GEWU_KNOWLEDGE_RERANK_ENABLED` 默认 false（仅 RRF 融合）。
 > 需要精排时需通过模型配置 API（当前前端仅有 chat/embedding 选项）写入 provider_type=rerank、
@@ -120,9 +124,11 @@ vi .env   # 必改：GEWU_DB_PASSWORD、GEWU_JWT_SECRET
 ```bash
 openssl rand -base64 24   # GEWU_DB_PASSWORD 用
 openssl rand -base64 48   # GEWU_JWT_SECRET 用
+openssl rand -base64 48   # GEWU_ENCRYPT_KEY 用（模型 API Key 加密密钥）
 ```
 
-> ⚠️ **GEWU_JWT_SECRET 与数据库备份分开存放**：密钥丢失不影响数据库，但所有登录态失效；两者别放同一目录同一权限。
+> ⚠️ **GEWU_JWT_SECRET / GEWU_ENCRYPT_KEY 与数据库备份分开存放**：JWT 密钥丢失只影响登录态；
+> 加密密钥丢失则所有已入库的模型 API Key 无法解密（需在设置页重新保存）。三者别放同一目录同一权限。
 
 ```bash
 docker compose up -d

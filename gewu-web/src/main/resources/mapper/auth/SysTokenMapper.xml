@@ -21,9 +21,9 @@
         GROUP BY device_id ORDER BY MAX(update_time) ASC
     </select>
 
-    <!-- P19：按 refresh token 反查所属设备标识（刷新流程继承原设备） -->
+    <!-- P19：按 refresh token 反查所属设备标识（刷新流程继承原设备）；P0/sec-04：仅查有效行 -->
     <select id="selectDeviceIdByRefreshToken" resultType="java.lang.String">
-        SELECT device_id FROM sys_token WHERE refresh_token = #{refreshToken} LIMIT 1
+        SELECT device_id FROM sys_token WHERE refresh_token = #{refreshToken} AND status = 1 LIMIT 1
     </select>
 
     <!-- 手动使指定 refresh token 失效（登出/刷新时调用） -->

@@ -153,6 +153,10 @@ public class LlmMonitorService {
         if (query.getStatus() != null && !query.getStatus().isBlank()) {
             wrapper.eq(LlmCallLog::getStatus, query.getStatus());
         }
+        // P0/sec-07：userId 过滤（controller 层对非 ADMIN 强制注入，此处仅做等值查询）
+        if (query.getUserId() != null) {
+            wrapper.eq(LlmCallLog::getUserId, query.getUserId());
+        }
 
         wrapper.orderByDesc(LlmCallLog::getCreateTime);
 

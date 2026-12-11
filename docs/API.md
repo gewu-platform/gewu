@@ -51,7 +51,7 @@
 | GET | `/session/{id}/stats` | 会话 token 统计 |
 | DELETE | `/session/{id}` | 删除会话（**级联删除其全部派生子会话与子消息**，V2.8.1；子会话无子级，单层遍历） |
 | POST | `/session/{id}/clear` | 清空历史 |
-| POST | `/message` | 同步对话 |
+| POST | `/message` | 同步对话（P0/sec-01：携带 `sessionId` 时强制归属校验，非 owner/admin 返回 403） |
 | POST | `/upload` | 上传对话附件（multipart: file，≤10MB）。按扩展名分流：图片（jpg/jpeg/png/webp/gif）→ 返回预签名 URL；文档（pdf/docx/txt/md）→ 返回 { key, url, name } |
 | POST | `/message/stream` | 流式发送聊天消息（SSE）；V2.13.2 配套：请求体可携带 `clientMsgId`（前端自动生成 UUID）——服务端 2 分钟窗口内同 ID 重复请求拒收（幂等去重，防外部重放双写 user 消息），未携带则放行（向后兼容） | 流式对话（SSE） |
 > **多模态与文档附件（V2.5.0 M1/M2）**：`/message` 与 `/message/stream` 接受三种附件字段——
@@ -180,10 +180,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/upload` | 上传文档（multipart：file + 可选 kbId；V2.14.0 起缺省落默认库，显式传库不存在则报错） |
+| POST | `/upload` | 上传文档（multipart：file + 可选 kbId；V2.14.0 起缺省落默认库，显式传库不存在则报错。P0/sec-08：显式传库时校验归属——仅库创建人或 ADMIN 可向库中写入） |
 | GET | `/documents?kbId=` | 文档列表（V2.14.0 起可按库过滤，缺省=全库管理视图；`status`：0=解析中 1=失败 2=已索引） |
 | GET | `/document/{id}` | 详情 |
-| DELETE | `/document/{id}` | 删除（级联清向量） |
+| DELETE | `/document/{id}` | 删除（级联清向量。P0/sec-08：仅文档创建人或 ADMIN） |
 | GET | `/search?query=&topK=&kbId=` | 混合检索（V2.14.0 R1：kbId 可选，缺省=默认库；不再支持全库检索语义；相似度阈值默认 0.3。V2.15.0 起向量路按库的向量模型分组，命中结果附 `modelId`/`dimension` 可观测字段） |
 | POST | `/reindex-tokens` | **V2.10.0 R2** 历史 chunk `content_tokens` 后台重索引（仅 ROLE_ADMIN）：jieba 补分词回填，异步每 200 条一批；返回 `{pending, alreadyRunning}`，不重复索引已有 tokens 的行 |
 | POST | `/libraries/{kbId}/reembed` | **V2.15.0 R4/T2.4** 库切换向量模型 → 触发整库重嵌入（仅 ROLE_ADMIN）：前置维度失配拦截（T4.3），非原子切换、进度可查（重嵌入期间旧模型向量照常可检索，model_id 行级共存）；返回 `{alreadyRunning, targetModelId, progress}` |
@@ -197,9 +197,9 @@
 | GET | `/list` | 库列表（默认库置顶，created_time 升序） |
 | GET | `/embedding-providers` | **V2.15.0 R2** 可选向量模型候选（llm_provider embedding 行，建库/编辑表单下拉源；仅 id/name/modelName/dimension/isActive 字段，不含任何密钥信息） |
 | GET | `/{id}` | 详情（含 `documentCount` 已索引文档数） |
-| PUT | `/{id}` | 更新（改 `name`/`description`/`embeddingProviderId`；name 唯一性校验；`embeddingProviderId` 传 null = 保持原值，非空校验供应商存在且 type=embedding） |
-| POST | `/{id}/clear-embedding` | **V2.15.0 R2** 清空库级向量模型绑定（回退全局默认；显式 set null，PUT 传 null 是保持原值语义） |
-| DELETE | `/{id}` | **级联软删**：库 + 库内全部文档标记 deleted=1（chunk 与 MinIO 对象不动）；返回 `{removedDocuments}`。默认库（`is_default=1`）与评测库（`evals`）删除拒绝 |
+| PUT | `/{id}` | 更新（改 `name`/`description`/`embeddingProviderId`；name 唯一性校验；`embeddingProviderId` 传 null = 保持原值，非空校验供应商存在且 type=embedding）。P0/sec-08：仅库创建人或 ADMIN |
+| POST | `/{id}/clear-embedding` | **V2.15.0 R2** 清空库级向量模型绑定（回退全局默认；显式 set null，PUT 传 null 是保持原值语义）。P0/sec-08：仅库创建人或 ADMIN |
+| DELETE | `/{id}` | **级联软删**：库 + 库内全部文档标记 deleted=1（chunk 与 MinIO 对象不动）；返回 `{removedDocuments}`。默认库（`is_default=1`）与评测库（`evals`）删除拒绝；P0/sec-08：仅库创建人或 ADMIN |
 
 > 库实体为多库隔离的一等对象（V2.14.0 R1）：检索显式按库过滤，未传库列表=不注入。Agent `config.knowledgeBaseIds` 指向库业务键，可多选（`"default"` 即默认库，存量配置零迁移）。
 >
@@ -266,10 +266,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/stats` | 今日统计（调用数/token/费用/均延/错误率） |
-| POST | `/logs` | 调用日志分页（body: page/size/modelName/status/startDate/endDate） |
-| GET | `/models` | 模型使用排行（今日） |
-| GET | `/usage/report?view=&days=` | **T6 用量报表**：view=`day|user|agent`，days 默认 7 上限 90 |
+| GET | `/stats` | 今日统计（调用数/token/费用/均延/错误率）。P0/sec-07：仅 ADMIN |
+| POST | `/logs` | 调用日志分页（body: page/size/modelName/status/startDate/endDate）。P0/sec-07：ADMIN 全量；普通用户服务端强制 `userId=自己`（防横向读取他人记录） |
+| GET | `/models` | 模型使用排行（今日）。P0/sec-07：仅 ADMIN |
+| GET | `/usage/report?view=&days=` | **T6 用量报表**：view=`day|user|agent`，days 默认 7 上限 90。P0/sec-07：`view=user|agent`（跨用户/跨 Agent 聚合）仅 ADMIN，`view=day` 所有登录用户可用 |
 
 `usage/report` 返回 `UsageReportView[]`：`groupKey`（日期/userId/templateName）、`label`（用户名，可空）、`callCount`、`inputTokens`、`outputTokens`、`totalTokens`、`totalCost`。数据源 `llm_call_log` 单表聚合；`template_name` 语义：`agent:{agentId}` / `agent-smart` / 其他为普通 chat。
 
@@ -309,9 +309,9 @@ gewu:
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/list` | 模板列表 |
-| POST | `/create` | 新建模板（版本化） |
-| POST | `/execute?name=` | 按模板渲染执行 |
-| POST | `/rollback?name=&version=` | 回滚版本 |
+| POST | `/create` | 新建模板（版本化）。P0/sec-06：仅 ADMIN（模板为全局资源） |
+| POST | `/execute?name=` | 按模板渲染执行。P0/sec-06：受配额闸门保护（超限 429） |
+| POST | `/rollback?name=&version=` | 回滚版本。P0/sec-06：仅 ADMIN |
 | GET | `/{name}` | 模板详情 |
 
 ---
@@ -394,8 +394,8 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 |---|---|---|
 | GET | `/api/workflow` | 定义列表 |
 | GET | `/api/workflow/{id}` | 定义详情（JSON 结构） |
-| POST | `/api/workflow/{id}/run` | 运行工作流，**SSE 返回**（body: `{"input":{"query":"..."}}`） |
-| GET | `/api/workflow/runs` | 运行历史（可选 `workflowId` 过滤，`limit` 默认 50） |
+| POST | `/api/workflow/{id}/run` | 运行工作流，**SSE 返回**（body: `{"input":{"query":"..."}}`）。P0/sec-06：受配额闸门保护（含 LLM 节点，超限 429） |
+| GET | `/api/workflow/runs` | 运行历史（可选 `workflowId` 过滤，`limit` 默认 50）。P0/mid-06：ADMIN 全量；普通用户仅可见自己触发的运行（`workflow_runtime.triggered_by`，NULL 历史行仅 ADMIN 可见） |
 | GET | `/api/workflow/runs/{runtimeId}` | 运行详情（含逐节点轨迹，对应 `workflow_runtime_node` 双表留档） |
 
 **SSE 事件契约**：复用 Agent 对话流的 `AgentStreamResponse` 结构（`eventType`/`content`/`iteration`/`toolName` 等）——节点开始 = `action`（`toolName`=节点 id，`toolInput`=节点配置）、节点输出 = `tool_result`、知识检索命中 = `rag`、终态 = `done`（content=最终输出）、异常 = `error`。前端按未知事件类型忽略，与 Agent SSE 同一解析器兼容。每次运行生成 UUID `runId`，写入 `workflow_runtime.run_id`（V11 迁移）并附到每个 SSE 事件的 `runId` 字段，可直接用于 `/api/trace/{runId}` 聚合。
@@ -468,9 +468,9 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | POST | `/register` | 注册（同样支持 `deviceId`） |
 
 > **多设备语义（V2.7.0 P19）**：token 按 `(user_id, device_id)` 归属；改密码/主动登出仍为全端下线。未携带 `deviceId` 时由 User-Agent 派生兜底。 |
-| POST | `/refresh` | 刷新令牌 |
+| POST | `/refresh` | 刷新令牌。P0/sec-04 三重校验：JWT 签名 + `typ=refresh` claim + DB 行有效（`status=1` 且未过 `refresh_expires_at`）——access token 不可冒充 refresh 续期，已登出行的 refresh 不可再用 |
 | GET | `/me` | 当前用户 |
-| POST | `/logout` | 登出（服务端令牌失效，替代 Redis 的 DB 校验） |
+| POST | `/logout` | 登出（服务端令牌失效，替代 Redis 的 DB 校验）。P0/sec-04：同时失效同行的 refresh token |
 
 ---
 

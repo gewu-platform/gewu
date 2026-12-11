@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-11
+
+### Security
+- **P0 安全加固（竞品对标审计产出，9 项高危修复）**：
+  - **sec-01 会话 IDOR**：`/api/chat/message`、`/api/chat/message/stream`、`/api/agent/chat/stream` 携带 `sessionId` 时强制 `ensureAccessible`（owner 或 admin），封堵读写他人会话
+  - **sec-02 存储型 XSS**：前端新增 `src/utils/markdown.js`（marked + DOMPurify）统一净化渲染，ChatView/AgentView/PromptView 移除裸 `marked.parse + v-html`；新增依赖 `dompurify@^3.5.1`
+  - **sec-03 密钥静默回退**：`GewuCrypto` prod profile 下 `GEWU_ENCRYPT_KEY` 缺失 fail-fast；两个 compose 文件 `:?` 强制注入；开发环境回退保留强告警
+  - **sec-04 JWT**：access/refresh 增加 `typ` claim 并双向校验（认证过滤器要求 access、refresh 端点要求 refresh + DB 行 status/未过期）；登出同时失效 refresh；`selectDeviceIdByRefreshToken` 仅查有效行
+  - **sec-05 越权配置**：`POST /api/chat/model`（全局模型切换）仅 ADMIN
+  - **sec-06 配额绕过**：`/api/prompt/execute`、`POST /api/workflow/{id}/run` 补 `checkQuota`；Prompt create/rollback 仅 ADMIN
+  - **sec-07 日志泄露**：监控 stats/models 与跨用户报表仅 ADMIN；`/logs` 非 ADMIN 服务端强制 `userId=自己`
+  - **sec-08 知识库越权**：删文档/改库/清绑/删库/向库上传均校验创建人或 ADMIN
+  - **sec-09 改密与口令**：改密后 `invalidateAllByUserId` 全端下线；注册/改密统一强度校验（≥8 位且含字母数字）；修复 `refresh_expires_at` 误取 access 过期时间的 bug
+
+### Changed
+- `workflow_runtime` 增 `triggered_by`（V17 迁移 + init.sql 同步）：运行历史按用户隔离，NULL 历史行仅 ADMIN 可见
+- `docs/ARCHITECTURE.md` 安全模型节新增「P0 安全加固」小节；`docs/API.md` 端点权限说明同步；`docs/DEPLOY.md` 密钥必配项更新
+
+### Tests
+- 新增 `JwtUtilTokenTypeTest` 6 用例（typ 双向校验/access 冒充 refresh 拒绝/篡改拒绝）；全仓 353 全绿（347 + 6）
+
 ## [v2.16.0] - 2026-12-09
 
 ### Added

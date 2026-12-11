@@ -31,6 +31,9 @@ public class KnowledgeBaseController {
     private final ChunkTokenReindexService chunkTokenReindexService;
     /** V2.15.0 R4：库级重嵌入（换模型）后台服务 */
     private final com.gewu.module.knowledge.service.LibraryReEmbeddingService reEmbeddingService;
+    /** P0/sec-08：归属校验依赖的权限工具 */
+    private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
+    private final com.gewu.module.knowledge.service.KnowledgeLibraryService libraryService;
 
     @PostMapping("/upload")
     public R<KnowledgeDocument> upload(
@@ -41,9 +44,58 @@ public class KnowledgeBaseController {
             return R.error("请选择要上传的文件");
         }
         String createdBy = auth != null ? auth.getName() : "system";
+        // P0/sec-08：指定目标库时校验归属（owner 或 admin 才能向库中写入文档）
+        if (kbId != null && !kbId.isBlank()) {
+            ensureLibraryWritable(kbId);
+        }
         log.info("User {} uploading document: {} (kbId={})", createdBy, file.getOriginalFilename(), kbId);
         KnowledgeDocument doc = knowledgeBaseService.saveDocument(file, createdBy, kbId);
         return R.success("上传成功，解析进行中", doc);
+    }
+
+    /**
+     * P0/sec-08：删除文档前校验归属——文档创建人或 ADMIN（对齐 ensureAccessible 语义）
+     */
+    @DeleteMapping("/document/{id}")
+    public R<Void> deleteDocument(@PathVariable Long id) {
+        KnowledgeDocument doc = knowledgeBaseService.getDocumentDetail(id);
+        if (doc == null) {
+            return R.error("文档不存在");
+        }
+        if (!usageQuotaService.isCurrentUserAdmin()
+                && (doc.getCreatedBy() == null || !doc.getCreatedBy().equals(currentUsername()))) {
+            throw new com.gewu.common.BizException(403, "仅文档创建人或管理员可删除该文档");
+        }
+        boolean ok = knowledgeBaseService.deleteDocument(id);
+        if (!ok) {
+            return R.error("删除失败");
+        }
+        return R.success();
+    }
+
+    /** P0/sec-08：向指定库写入前校验——库创建人或 ADMIN */
+    private void ensureLibraryWritable(String kbId) {
+        if (usageQuotaService.isCurrentUserAdmin()) {
+            return;
+        }
+        com.gewu.module.knowledge.entity.KnowledgeLibrary lib = libraryService.getById(kbId);
+        if (lib == null) {
+            throw new com.gewu.common.BizException(404, "知识库不存在: " + kbId);
+        }
+        if (lib.getCreatedBy() == null || !lib.getCreatedBy().equals(currentUsername())) {
+            throw new com.gewu.common.BizException(403, "仅知识库创建人或管理员可向该库上传文档");
+        }
+    }
+
+    /** P0/sec-08：当前认证用户名（未认证返回 null，交给 admin 判定兜底拒绝） */
+    private String currentUsername() {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder
+                        .getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getName())) {
+            return null;
+        }
+        return auth.getName();
     }
 
     /**
@@ -62,15 +114,6 @@ public class KnowledgeBaseController {
             return R.error("文档不存在");
         }
         return R.success(doc);
-    }
-
-    @DeleteMapping("/document/{id}")
-    public R<Void> deleteDocument(@PathVariable Long id) {
-        boolean ok = knowledgeBaseService.deleteDocument(id);
-        if (!ok) {
-            return R.error("删除失败");
-        }
-        return R.success();
     }
 
     /**

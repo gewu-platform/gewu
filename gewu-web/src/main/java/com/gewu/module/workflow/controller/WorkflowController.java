@@ -52,6 +52,8 @@ public class WorkflowController {
     private final KnowledgeRetrievalNodeHandler knowledgeRetrievalNodeHandler;
     private final StartNodeHandler startNodeHandler;
     private final EndNodeHandler endNodeHandler;
+    /** P0/sec-06：工作流含 LLM 节点，纳入配额闸门 */
+    private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
 
     /** 引擎组装（新节点类型实现 SPI 后在处理器列表中注册即生效，零改引擎） */
     private WorkflowEngine engine() {
@@ -65,6 +67,10 @@ public class WorkflowController {
      */
     @PostMapping(value = "/{id}/run", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter run(@PathVariable String id, @RequestBody WorkflowRunRequest request) {
+        // P0/sec-06：工作流运行是 LLM 入口，统一配额闸门（超限 429）
+        // P0/mid-06：userId 必须在请求线程解析——boundedElastic 调度后 SecurityContext(ThreadLocal) 不传播
+        final Long actorId = usageQuotaService.resolveCurrentUserId();
+        usageQuotaService.checkQuota(actorId);
         WorkflowGraph graph = definitionRegistry.get(id);
         if (graph == null) {
             throw new BizException(404, "工作流定义不存在: " + id);
@@ -86,7 +92,7 @@ public class WorkflowController {
                     } catch (Exception e) {
                         log.warn("SSE 发送失败（客户端断开）：{}", e.getMessage());
                     }
-                }, runId);
+                }, runId, actorId);
                 emitter.complete();
             } catch (Exception e) {
                 emitter.completeWithError(e);
@@ -111,11 +117,15 @@ public class WorkflowController {
         return R.success(graph);
     }
 
-    /** 运行历史（默认最新 50 条，可选 workflowId 过滤） */
+    /** 运行历史（默认最新 50 条，可选 workflowId 过滤）。P0/mid-06：非管理员仅可见自己的运行 */
     @GetMapping("/runs")
     public R<List<?>> runs(@RequestParam(required = false) String workflowId,
                            @RequestParam(defaultValue = "50") int limit) {
-        return R.success(runtimeService.listRuns(workflowId, limit));
+        if (usageQuotaService.isCurrentUserAdmin()) {
+            return R.success(runtimeService.listRuns(workflowId, limit));
+        }
+        Long userId = usageQuotaService.resolveCurrentUserId();
+        return R.success(runtimeService.listRunsByUser(workflowId, userId, limit));
     }
 
     /** 运行详情（含逐节点轨迹） */

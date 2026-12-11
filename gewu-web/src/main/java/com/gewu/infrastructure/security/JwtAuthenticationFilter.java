@@ -66,8 +66,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // 验证令牌并设置认证信息
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            // 先校验 JWT 签名 + 过期
-            if (!jwtUtil.validateToken(authToken, username)) {
+            // 先校验 JWT 签名 + 过期 + 类型（P0/sec-04：Bearer 必须是 access 类型；
+            // 无 typ 的历史令牌按 access 处理，向后兼容）
+            if (!jwtUtil.validateToken(authToken, username, JwtUtil.TOKEN_TYPE_ACCESS)) {
                 log.warn("JWT令牌无效: username={}", username);
                 chain.doFilter(request, response);
                 return;

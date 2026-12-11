@@ -81,10 +81,22 @@ public class WorkflowEngine {
      */
     public WorkflowRuntimeEntity run(WorkflowGraph graph, Map<String, Object> input,
                                      EventListener listener, String runId) {
+        return run(graph, input, listener, runId, null);
+    }
+
+    /**
+     * 执行工作流（阻塞至终态），写 runId 与触发用户留档。
+     * P0/mid-06：triggeredBy 落 workflow_runtime.triggered_by，运行历史按用户隔离。
+     *
+     * @param triggeredBy 触发用户 ID（调度等系统触发传 null，历史行仅 ADMIN 可见）
+     */
+    public WorkflowRuntimeEntity run(WorkflowGraph graph, Map<String, Object> input,
+                                     EventListener listener, String runId, Long triggeredBy) {
         WorkflowContext ctx = new WorkflowContext(input);
         WorkflowRuntimeEntity runtime = new WorkflowRuntimeEntity();
         runtime.setWorkflowId(graph.getId());
         runtime.setRunId(runId);
+        runtime.setTriggeredBy(triggeredBy);
         runtime.setStatus("running");
         runtime.setInputJson(toJsonSafe(input));
         runtime.setStartTime(LocalDateTime.now());

@@ -31,12 +31,16 @@ import java.util.List;
 public class PromptTemplateController {
 
     private final PromptTemplateService promptTemplateService;
+    /** P0/sec-06：LLM 入口配额闸门 */
+    private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
 
     /**
-     * 执行 Prompt 模板
+     * 执行 Prompt 模板。P0/sec-06：该端点触发 LLM 调用，纳入配额闸门（超限 429）
      */
     @PostMapping("/execute")
     public R<PromptExecuteResponse> executeTemplate(@RequestBody @Valid PromptExecuteRequest request) {
+        // P0/sec-06：LLM 入口统一配额闸门
+        usageQuotaService.checkQuota(usageQuotaService.resolveCurrentUserId());
         log.info("执行 Prompt 模板请求：templateName={}, variables={}",
                 request.getTemplateName(),
                 request.getVariables() != null ? request.getVariables().keySet() : "无");
@@ -62,20 +66,29 @@ public class PromptTemplateController {
     }
 
     /**
-     * 创建模板（版本自动 +1）
+     * 创建模板（版本自动 +1）。P0/sec-06：全局模板仅管理员可写
      */
     @PostMapping("/create")
     public R<PromptTemplate> createTemplate(@RequestBody @Valid PromptTemplate template) {
+        requireAdminForTemplateWrite();
         log.info("创建 Prompt 模板请求：name={}", template.getName());
         return R.success(promptTemplateService.createTemplate(template));
     }
 
     /**
-     * 回滚模板版本
+     * 回滚模板版本。P0/sec-06：全局模板仅管理员可写
      */
     @PostMapping("/rollback")
     public R<PromptTemplate> rollbackTemplate(@RequestBody @Valid PromptRollbackRequest request) {
+        requireAdminForTemplateWrite();
         log.info("回滚 Prompt 模板请求：name={}, targetVersion={}", request.getName(), request.getTargetVersion());
         return R.success(promptTemplateService.rollbackTemplate(request.getName(), request.getTargetVersion()));
+    }
+
+    /** P0/sec-06：模板是全局资源，写操作（create/rollback）仅管理员 */
+    private void requireAdminForTemplateWrite() {
+        if (!usageQuotaService.isCurrentUserAdmin()) {
+            throw new com.gewu.common.BizException(403, "Prompt 模板写操作需要管理员权限");
+        }
     }
 }

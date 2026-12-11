@@ -114,12 +114,16 @@ public class ChatSettingsController {
     }
 
     /**
-     * 切换 AI 模型
+     * 切换 AI 模型。P0/sec-05：全局 activeModel 是进程级共享状态，仅管理员可切换；
+     * 普通用户的模型选择走请求级 model 参数（前端已按请求携带，不改全局）。
      */
     @PostMapping("/model")
     public R<Map<String, Object>> switchModel(@RequestBody Map<String, String> request) {
+        if (!usageQuotaService.isCurrentUserAdmin()) {
+            throw new BizException(403, "切换全局模型需要管理员权限（请求级模型可在对话请求的 model 字段指定）");
+        }
         String modelId = request.get("modelId");
-        log.info("切换 AI 模型：{}", modelId);
+        log.info("切换 AI 模型（admin）：{}", modelId);
 
         LangChain4jConfig.ModelConfig config = langChain4jConfig.getModels().get(modelId);
         if (config == null) {

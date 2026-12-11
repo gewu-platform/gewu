@@ -116,6 +116,12 @@ public class AgentChatController {
         log.info("Agent 流式请求：agentId={}, modelId={}, messageLength={}",
                 request.getAgentId(), request.getModelId(), request.getMessage().length());
 
+        // P0/IDOR：携带 sessionId 的请求必须做归属校验（对齐 /chat/stream/session 闸门语义）
+        if (request.getSessionId() != null && !request.getSessionId().isBlank()) {
+            chatSessionService.ensureAccessible(request.getSessionId(),
+                    currentUserId, usageQuotaService.isCurrentUserAdmin());
+        }
+
         // SseEmitter 直写（对齐 chat 模块管道）：Flux 返回会被 MVC 整体缓冲，
         // 事件挤到 LLM 轮结束一次性冲出（实测 spread 55ms/171 事件），无流式体验
         SseEmitter emitter = new SseEmitter(300_000L);

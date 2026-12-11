@@ -641,12 +641,14 @@ CREATE TABLE IF NOT EXISTS workflow_runtime (
     start_time    TIMESTAMP       DEFAULT NULL,
     end_time      TIMESTAMP       DEFAULT NULL,
     duration_ms   BIGINT          DEFAULT NULL,
+    triggered_by  BIGINT          DEFAULT NULL,
     create_time   TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
 COMMENT ON TABLE workflow_runtime IS '工作流运行时留档表（V2.9.0 R2）：每次执行一行';
 COMMENT ON COLUMN workflow_runtime.workflow_id IS '工作流定义 ID（database/workflows/{id}.json）';
 COMMENT ON COLUMN workflow_runtime.run_id IS '轮次 runId（V2.12.0 R2）：工作流 SSE / 调度触发的统一 trace 标识，与 task_runtime.run_id 同值；可为 NULL';
 COMMENT ON COLUMN workflow_runtime.status IS '执行状态 - running/success/failed';
+COMMENT ON COLUMN workflow_runtime.triggered_by IS '触发用户 ID（P0/mid-06：NULL=历史遗留，仅 ADMIN 可见）';
 COMMENT ON COLUMN workflow_runtime.input_json IS '运行输入 JSON';
 COMMENT ON COLUMN workflow_runtime.output_json IS '最终输出 JSON（end 前最后一个产出节点结果）';
 COMMENT ON COLUMN workflow_runtime.error_msg IS '失败原因（success 时为 NULL）';

@@ -97,6 +97,9 @@ public class ChatController {
         if (!StringUtils.hasText(sessionId)) {
             sessionId = conversationService.createSession();
             log.info("自动创建新会话：sessionId={}", sessionId);
+        } else {
+            // P0/IDOR：携带 sessionId 的请求必须做归属校验（对齐 /command/stream 闸门语义）
+            conversationService.ensureAccessible(sessionId, currentUserId, usageQuotaService.isCurrentUserAdmin());
         }
 
         // 解析模型：请求指定 > 当前激活
@@ -156,6 +159,9 @@ public class ChatController {
         String sessionId = request.getSessionId();
         if (!StringUtils.hasText(sessionId)) {
             sessionId = conversationService.createSession();
+        } else {
+            // P0/IDOR：携带 sessionId 的请求必须做归属校验（对齐 /command/stream 闸门语义）
+            conversationService.ensureAccessible(sessionId, currentUserId, usageQuotaService.isCurrentUserAdmin());
         }
         final String sessionIdFinal = sessionId;
 

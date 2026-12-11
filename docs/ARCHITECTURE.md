@@ -283,7 +283,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 **新建会话 pending 交互（V2.8.1 ④，前端）**：点击「新建会话」仅置本地 pending 态（不调创建接口、不入库、不出现在会话列表）；首条消息发送时真实创建全新会话（fresh create，不复用已有活跃会话）并设置默认名 New Session；切换到其他会话时 pending 静默丢弃（无 DB 副作用）。
 
-## 数据模型（PostgreSQL + pgvector，21 表）
+## 数据模型（PostgreSQL + pgvector，23 表）
 
 | 表 | 说明 |
 |---|---|
@@ -297,6 +297,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 | `memory_entry` | 长期记忆（V2.11.0 R4，迁移 V8；fact/preference/decision，pgvector(2048) 可空 + embedding_status，enabled 过滤） |
 | `task_runtime` | 通用任务运行时（V2.11.0 R1，迁移 V7；并行批次负责）；V2.12.1 增 `idempotency_key`（V12 唯一部分索引，调度触发去重） |
 | `schedule` | 定时调度（V2.11.0 R2，迁移 V9；cron/固定间隔二选一，载荷 workflow_run/agent_message） |
+| `workflow_runtime`（+`workflow_runtime_node`） | 工作流运行留档（V2.9.0 R2）；V17 增 `triggered_by` 触发用户（运行历史按用户隔离，NULL 历史行仅 ADMIN 可见） |
 | `llm_provider` | 模型配置中心（chat|embedding 双类型，AES 密文，激活唯一部分索引） |
 | `prompt_template` | 提示词模板（版本化） |
 | `agent_definition` 等 | Agent 定义持久化（运行时内存注册中心为主） |
@@ -318,6 +319,30 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 - JWT（HS256）+ DB 令牌状态校验（`sys_token`，登出即失效）
 - 密钥类配置（`GEWU_ENCRYPT_KEY`）只进不出：接口仅回 `sk-****` 掩码
 - 配额：服务端解析 userId，请求体 `userId` 字段不受信任（T6）
+
+### P0 安全加固（2026-12-11，竞品对标审计产出）
+
+**令牌体系（sec-04/09）**：
+
+- JWT 携带 `typ` claim 区分 access/refresh（`JwtUtil.TOKEN_TYPE_*`）——access 不可冒充 refresh 续期；无 typ 的历史令牌按 access 处理（向后兼容）
+- `/api/auth/refresh` 三重校验：JWT 签名 + `typ=refresh` + DB 行有效（`status=1` 且未过 `refresh_expires_at`）；登出同时失效同行的 refresh token
+- 改密成功后 `invalidateAllByUserId` 全端下线；注册/改密统一密码强度（≥8 位且含字母与数字）
+- `sys_token.refresh_expires_at` 修复：取 refresh token 自身过期时间（历史 bug 误用 access）
+- `selectDeviceIdByRefreshToken` 仅查 `status=1` 行
+
+**越权防线（sec-01/05/06/07/08）**：
+
+- 会话归属闸门全覆盖：`/api/chat/message`、`/api/chat/message/stream`、`/api/agent/chat/stream` 携带 sessionId 时强制 `ensureAccessible`（owner 或 admin）
+- `POST /api/chat/model`（全局模型切换）仅 ADMIN；普通用户模型选择走请求级 `model` 参数
+- 所有 LLM 入口统一配额闸门：`/api/prompt/execute` 与 `POST /api/workflow/{id}/run` 补 `checkQuota`（超限 429）；Prompt create/rollback 仅 ADMIN
+- 监控权限矩阵（sec-07）：`/stats`、`/models`、`usage/report?view=user|agent` 仅 ADMIN；`/logs` 普通用户服务端强制 `userId=自己`（请求字段不受信任）
+- 知识库归属校验（sec-08）：删文档需创建人或 ADMIN；向库上传/改库/清绑定/删库需库创建人或 ADMIN（默认库/评测库保护不变）
+- 工作流运行历史按用户隔离：`workflow_runtime.triggered_by`（V17 迁移，NULL 历史行仅 ADMIN 可见），`GET /runs` 非管理员强制按触发人过滤
+
+**密钥与前端（sec-02/03）**：
+
+- `GewuCrypto`：prod profile（`GEWU_PROFILE`/`SPRING_PROFILES_ACTIVE` 含 prod）下 `GEWU_ENCRYPT_KEY` 未配置直接抛异常拒绝加解密（fail-fast）；开发环境回退 DEV 密钥并打强告警；两个 compose 文件已强制注入该变量
+- 前端 XSS 防线单点收敛：`gewu-web/src/utils/markdown.js`（marked + DOMPurify），`ChatView`/`AgentView`/`PromptView` 全部改走净化渲染，禁止视图内裸 `marked.parse + v-html`
 
 ## 扩展点
 
@@ -492,7 +517,7 @@ V11 回归修复把同一 `runId` 挂到 `workflow_runtime.run_id`：`WorkflowEn
 否则新库必须依赖 Flyway 跑完才有完整结构——这是依赖启动顺序的隐性坑。
 两边都使用 `IF NOT EXISTS`，重复执行安全。
 
-- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），20 表全量幂等
+- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），23 表全量幂等
 - `database/migrations/V{n}__*.sql`：**Flyway 增量**，只管 V2+ 变更（与 init.sql 同目录）
 
 `baseline-on-migrate=true` + `baseline-version=1`：已有库首次启动打基线，仅应用增量；

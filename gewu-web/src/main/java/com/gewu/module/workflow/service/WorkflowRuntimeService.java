@@ -29,6 +29,16 @@ public class WorkflowRuntimeService {
                 .last("LIMIT " + Math.max(1, Math.min(limit, 200))));
     }
 
+    /** P0/mid-06：按触发用户过滤的运行历史（非管理员视图；triggered_by NULL 的历史行不可见） */
+    public List<WorkflowRuntimeEntity> listRunsByUser(String workflowId, Long userId, int limit) {
+        return runtimeMapper.selectList(new LambdaQueryWrapper<WorkflowRuntimeEntity>()
+                .eq(WorkflowRuntimeEntity::getTriggeredBy, userId)
+                .eq(workflowId != null && !workflowId.isBlank(),
+                        WorkflowRuntimeEntity::getWorkflowId, workflowId)
+                .orderByDesc(WorkflowRuntimeEntity::getId)
+                .last("LIMIT " + Math.max(1, Math.min(limit, 200))));
+    }
+
     /** 单次运行详情 */
     public WorkflowRuntimeEntity getRun(Long runtimeId) {
         return runtimeMapper.selectById(runtimeId);

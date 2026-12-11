@@ -107,7 +107,8 @@ public class SysTokenService {
         sysToken.setIpAddress(ipAddress);
         sysToken.setStatus(1);
         sysToken.setExpiresAt(jwtUtil.getExpirationDate(token));
-        sysToken.setRefreshExpiresAt(jwtUtil.getRefreshExpirationDate(token));
+        // P0/sec-09：refresh 过期时间必须取 refresh token 自身（历史 bug 误传 access token）
+        sysToken.setRefreshExpiresAt(jwtUtil.getRefreshExpirationDate(refreshToken));
         sysToken.setCreateTime(LocalDateTime.now());
         sysToken.setUpdateTime(LocalDateTime.now());
 
@@ -159,7 +160,8 @@ public class SysTokenService {
     }
 
     /**
-     * 使 token 失效（登出）
+     * 使 token 失效（登出）。P0/sec-04：同时失效同一行的 refresh token，
+     * 防止登出后 refresh JWT 仍可续期。
      */
     public void invalidateToken(String token) {
         // U4：先删 Redis 有效标记
@@ -169,11 +171,60 @@ public class SysTokenService {
                 .eq(SysToken::getStatus, 1);
         SysToken sysToken = sysTokenMapper.selectOne(wrapper);
         if (sysToken != null) {
+            // P0/sec-04：refresh 关联的 Redis 标记与 refresh 行一并失效
+            if (sysToken.getRefreshToken() != null) {
+                redisCacheService.del(TOKEN_KEY_PREFIX + sha256(sysToken.getRefreshToken()));
+            }
             sysToken.setStatus(0);
             sysToken.setUpdateTime(LocalDateTime.now());
             sysTokenMapper.updateById(sysToken);
-            log.info("Token 已失效, userId={}", sysToken.getUserId());
+            log.info("Token 已失效(含 refresh), userId={}", sysToken.getUserId());
         }
+    }
+
+    /**
+     * P0/sec-04：校验 refresh token 的 DB 状态（存在、status=1、未过 refreshExpiresAt）
+     */
+    public boolean isRefreshTokenValid(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return false;
+        }
+        LambdaQueryWrapper<SysToken> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(SysToken::getRefreshToken, refreshToken)
+                .eq(SysToken::getStatus, 1);
+        SysToken row = sysTokenMapper.selectOne(wrapper.last("LIMIT 1"));
+        if (row == null) {
+            return false;
+        }
+        // 兼容历史行 refreshExpiresAt 为空：回退 JWT 自身过期校验
+        if (row.getRefreshExpiresAt() == null) {
+            return true;
+        }
+        return row.getRefreshExpiresAt().isAfter(LocalDateTime.now());
+    }
+
+    /**
+     * P0/sec-09：改密/安全事件——使指定用户全部有效 token 失效（含 Redis 标记）
+     */
+    public void invalidateAllByUserId(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        try {
+            List<SysToken> actives = sysTokenMapper.selectList(
+                    new LambdaQueryWrapper<SysToken>()
+                            .eq(SysToken::getUserId, userId)
+                            .eq(SysToken::getStatus, 1));
+            for (SysToken t : actives) {
+                if (t.getToken() != null) {
+                    redisCacheService.del(TOKEN_KEY_PREFIX + sha256(t.getToken()));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[P0] 清理用户 token Redis 键失败（继续 DB 失效）：userId={}, err={}", userId, e.getMessage());
+        }
+        sysTokenMapper.invalidateByUserId(userId);
+        log.info("用户全部 token 已失效: userId={}", userId);
     }
 
     /**

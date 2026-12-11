@@ -125,6 +125,8 @@ public class AuthController {
     @PostMapping("/register")
     public R<LoginResponse> register(@Valid @RequestBody RegisterRequest registerRequest,
                                         HttpServletRequest httpRequest) {
+        // P0/sec-09：注册密码强度校验（与改密同策略：≥8 位且含字母与数字）
+        validatePasswordStrength(registerRequest.getPassword());
         // 注册用户
         User user = userService.register(
                 registerRequest.getUsername(),
@@ -151,15 +153,26 @@ public class AuthController {
     }
 
     /**
-     * 刷新令牌
+     * 刷新令牌。
+     * P0/sec-04 加固：refresh 必须是 refresh 类型 JWT（typ claim）+ DB 行有效（status=1 且未过
+     * refreshExpiresAt）——access token 不可冒充 refresh 续期，已登出/已失效行的 refresh 不可再用。
      */
     @PostMapping("/refresh")
     public R<RefreshTokenResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest refreshTokenRequest) {
         String refreshToken = refreshTokenRequest.getRefreshToken();
-        String username = jwtUtil.getUsernameFromToken(refreshToken);
+        String username;
+        try {
+            username = jwtUtil.getUsernameFromToken(refreshToken);
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.UNAUTHORIZED.getCode(), "刷新令牌失败：无效的刷新令牌");
+        }
         User user = userService.findByUsername(username);
 
-        if (user != null && jwtUtil.validateToken(refreshToken, username)) {
+        boolean jwtValid = user != null
+                && jwtUtil.validateToken(refreshToken, username, JwtUtil.TOKEN_TYPE_REFRESH);
+        boolean dbValid = jwtValid && sysTokenService.isRefreshTokenValid(refreshToken);
+
+        if (dbValid) {
             // P19：刷新前反查原设备标识，新 token 保持同设备归属
             String deviceId = sysTokenService.findDeviceIdByRefreshToken(refreshToken);
             // 使旧 refresh token 失效
@@ -208,7 +221,8 @@ public class AuthController {
 
     /**
      * 用户登出
-     * 使当前 token 失效（数据库标记 status=0）
+     * 使当前 token 失效（数据库标记 status=0）；invalidateToken 内部已同时失效同行的
+     * refresh token（P0/sec-04）
      */
     @PostMapping("/logout")
     public R<Void> logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
@@ -217,6 +231,20 @@ public class AuthController {
             sysTokenService.invalidateToken(token);
         }
         return R.success("登出成功", null);
+    }
+
+    /**
+     * P0/sec-09：注册密码强度——长度 ≥8 且同时含字母与数字
+     */
+    private void validatePasswordStrength(String password) {
+        if (password == null || password.length() < 8) {
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "密码长度至少 8 位");
+        }
+        boolean hasLetter = password.chars().anyMatch(Character::isLetter);
+        boolean hasDigit = password.chars().anyMatch(Character::isDigit);
+        if (!hasLetter || !hasDigit) {
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "密码需同时包含字母和数字");
+        }
     }
 
     /**
