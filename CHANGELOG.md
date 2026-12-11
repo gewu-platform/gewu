@@ -84,6 +84,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 新增 `docs/plan/V2.7.0-PLAN.md`（UI 设计系统化 + 部署形态复盘 + 18 项问题清单）
 - 新增 `docs/decisions/0002-部署形态评估.md`（容器化合理性评估）
 
+## [v2.13.2] - 2026-12-04
+
+> 补录（2026-12-11）：V2.7.0~V2.13.2 段落以 git tag 注释 + 各 `V2.x-PLAN.md` + git log 为真相来源补写。
+
+### Fixed
+- **RAG 证据持久化**——evidence 随 assistant 消息落库（chat_message 新增 evidence jsonb，流式落库写入 + 前端历史归一化解析），修复刷新后溯源面板「暂无溯源数据」
+- **生成中状态可观测**——StreamProgressService + `/stream-status` 端点 + 前端轮询，刷新后「正在生成」占位替代误导性 typing 点
+- **UI 统一批次（前端）**——a-button 全站迁移至统一 token 按钮体系（残留 0）、暗色主题可读性根修复（文本颜色继承链 + 全站重推演）、图标语义色扫边、监控页柱状图 transform scaleY + aria 标签、可达性门禁清零
+
+## [v2.13.1] - 2026-12-03
+
+### Fixed
+- **对话链路三修复**——流式双写 user、长回答回复截断（maxTokens 4096）、空回复可观测（empty_reply 埋点）
+- **派发挂父亲子化**——调度/派发场景会话父子关系原子化
+- standalone NEWAPI_API_KEY 透传
+
+## [v2.13.0] - 2026-12-01
+
+### Added
+- **评测体系强化（对标行业水准）**——answer 层基线补录：meanPointRecall 0.9679（NewAPI glm-5.3-flash × judge 双指标全量跑批 52 case，绝对水位 0.7 通过）；此前 0.6122 确认为火山配额伪影（SetLimitExceeded 异常按空计分）
+- CI 门禁收接 pgvector service
+
+## [v2.12.2] - 2026-11-13
+
+### Fixed
+- **BM25 召回 OR 降级补丁**——BM25 全 AND 语义下长查询任一分词不在语料分词集即整句零命中；改为 OR 召回补位
+- **构建卫生**——target/classes 被运行期 CGLIB 代理类 AOT 产物污染随 jar 打包致注入 NPE（清污染重打包 + 镜像重建，回答评测 0.0417 → 0.1181）
+
+## [v2.12.1] - 2026-11-12
+
+### Added
+- 评测基建容器化支撑 + NewAPI 模型接入（OpenAI 兼容，apiKey 走 env 不落明文）；.env.example 同步
+- V3.0.0-PLAN R8 对齐项
+
+### Fixed
+- docker-compose database/evals 只读挂载进容器（修复评测端点 500「未找到 database/evals」）；NEWAPI_API_KEY / LANGCHAIN4J_ACTIVE_MODEL env 透传
+
+## [v2.12.0] - 2026-11-11
+
+### Added
+- **评测门禁与可观测贯通**——R2 轮次 runId 贯穿（task_runtime 留档 queued→终态，runId 串联）
+- **R5 agent_message 调度载荷真实接入（无人值守安全语义）**——ScheduleExecutionService 占位替换为真实执行（creator_id→userId，查无 failed 留档绝不静默）；payloadRef JSON 校验；无既有会话创建临时子会话（parent_session_id=schedule:{id}）
+- DispatchContext.unattended + ToolApprovalGateway.UNATTENDED_SKIPPED——审批类工具（含 DANGEROUS 兑底）自动跳过并 audit（agent.unattended_tool_skipped），绝不挂死；手动 chat 链路审批语义零改变
+- token 消耗归属调度创建者（parentUserId 贯通）；API / ARCHITECTURE 同步（R4+R5 两批次契约）
+- 新增 11 例（调度执行/审批跳过/派发归属/要点匹配/黄金门禁），全量 260/260 全绿
+
+## [v2.11.0] - 2026-11-08
+
+### Added
+- **无人值守运行与记忆**——调度器主循环与孤儿恢复、记忆条目（MemoryEntry）读写链路、异步任务派发与生命周期事件
+
+### Fixed
+- 冒烟修复两处多构造器 Bean 装配失败——AsyncTaskDispatcher / ScheduleService 双构造器无 @Autowired，Spring 回退找无参构造失败致容器启动崩溃循环（单测全绿但装配期缺陷只有真启动才暴露）；全仓扫描确认无第三处同类隐患；全量 212/212 全绿，容器启动 healthy
+
+## [v2.10.0] - 2026-11-06
+
+### Added
+- **R1 子 Agent 生命周期进度事件**——SubAgentLifecyclePublisher：四态生命周期事件（started/running/completed/failed）按 parentSessionId 发布，经主会话 SSE 直达前端（对标外部成熟平台子代理进度机制，借位事件模型，不倬持久化注册表）
+- R2 混合召回收尾
+
+## [v2.9.1] - 2026-11-04
+
+### Added
+- **RAG 证据详情与 run 轨迹摘要透出（SSE 契约补最后一公里）**——AgentStreamResponse 新增 evidence 数组（chunkId/docName/quote 截断/score/rerankScore）；rag 事件附 run 摘要（retrieveMs 实测 + steps[]，只列实际走过的步骤）；契约兼容（rag(hits) 原签名保留）；全量 138/138 全绿，浏览器实测右侧栏证据卡 + 运行轨迹/卷尾引证索引全部点亮
+
+## [v2.9.0] - 2026-11-04
+
+### Added
+- **检索增强与编排能力补齐**——工作流定义目录挂载（compose 挂载 database/workflows，容器内 WorkflowDefinitionRegistry 加载 3 个 demo 定义）；V6 真库迁移 demo 工作流端到端冒烟验证
+
+## [v2.8.1] - 2026-11-03
+
+### Added
+- 派生子会话级联删除（强绑定修复）
+- 新建会话交互优化（pending 惰性创建，替代情况性创建 New Session 默认名）
+
+## [v2.8.0] - 2026-11-03
+
+### Added
+- **三大能力域优化（Skill / 插件 / Agent）**——R1 Skill 渐进披露 + R2 会话压缩接入 Agent 链路 + R3 插件健康状态机 + R4 子代理并行派发 + P17 Skill 详情预览 + T2.3/T4.3 收口
+
+## [v2.7.0] - 2026-11-02
+
+### Added
+- **UI 设计系统化**——色阶/阴影/圆角/字号刻度 + 品牌收口
+- 部署边界契约 + 暗色模式 + 多设备登录 + Skill 目录监听与双路径 + 插件健康状态机
+
 ## [v2.6.0] - 2026-11-05
 
 ### Added
