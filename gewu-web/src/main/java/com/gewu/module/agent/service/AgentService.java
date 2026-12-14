@@ -102,6 +102,11 @@ public class AgentService implements SubAgentRunner {
     /** 最大迭代（安全兜底，Agent 定义可覆盖） */
     private static final int MAX_ITERATIONS = 10;
 
+    /** V2.17.5/F1 循环守卫：同工具同参数重复调用第 N 次注入跳出提示 */
+    private static final int LOOP_GUARD_NUDGE_REPEATS = 3;
+    /** V2.17.5/F1 循环守卫：第 N 次直接终止 turn（防死循环烧 token） */
+    private static final int LOOP_GUARD_TERMINATE_REPEATS = 20;
+
     // V2.12.0 R3/T3.1：知识注入定界符（指令/数据定界；内容中出现同形片段会被转义，防闭合逃逸）
     public static final String KB_DATA_OPEN = "⟨知识库数据⟩";
     public static final String KB_DATA_CLOSE = "⟨/知识库数据⟩";
@@ -192,6 +197,40 @@ public class AgentService implements SubAgentRunner {
     }
 
     // ==================== V2.0.0 R1 多 Agent 主从编排 ====================
+
+    /**
+     * V2.17.5/F2：审批快照漂移检测（TOCTOU 防护——「确认执行 A、实际执行 B」）。
+     *
+     * <p>审批等待期间若模型侧/链路侧换了参数（重放、并发、checkpoint 回灌），
+     * 审批通过执行前比对 toolCallId/toolName/params 快照；不一致即拒（fail-closed）。
+     * 快照缺失（历史 checkpoint 恢复无 params）时保守拒绝——宁误拦不误放。</p>
+     */
+    private boolean isApprovalSnapshotDrifted(ToolApprovalGateway.ApprovalRequest snapshot,
+                                              dev.langchain4j.agent.tool.ToolExecutionRequest req) {
+        if (snapshot == null) {
+            log.warn("[F2] 审批快照缺失，保守拒绝：tool={}", req.name());
+            return true;
+        }
+        if (!java.util.Objects.equals(snapshot.getToolCallId(), req.id())) {
+            log.warn("[F2] toolCallId 漂移：snapshot={}, actual={}", snapshot.getToolCallId(), req.id());
+            return true;
+        }
+        if (!java.util.Objects.equals(snapshot.getToolName(), req.name())) {
+            log.warn("[F2] toolName 漂移：snapshot={}, actual={}", snapshot.getToolName(), req.name());
+            return true;
+        }
+        Map<String, Object> snapshotParams = snapshot.getParams();
+        if (snapshotParams == null) {
+            log.warn("[F2] 审批快照无 params，保守拒绝：tool={}", req.name());
+            return true;
+        }
+        Map<String, Object> actualArgs = AgentTextUtils.parseArgs(req.arguments());
+        if (!java.util.Objects.equals(String.valueOf(snapshotParams), String.valueOf(actualArgs))) {
+            log.warn("[F2] 参数漂移：snapshot={}, actual={}", snapshotParams, actualArgs);
+            return true;
+        }
+        return false;
+    }
 
     /**
      * R1/T1.2：工具执行包装——主 Agent 会话模式下为 agent_dispatch 建立派发上下文，
@@ -731,6 +770,8 @@ public class AgentService implements SubAgentRunner {
             AtomicInteger iteration = new AtomicInteger(0);
             List<String> toolsUsed = new ArrayList<>();
             List<Map<String, Object>> toolTrace = new ArrayList<>();
+            // V2.17.5/F1 工具循环守卫：同工具同参数重复调用计数（OpenClaw loop-detection 对标）
+            java.util.Map<String, Integer> toolRepeatCount = new java.util.HashMap<>();
             AtomicInteger totalInputTokens = new AtomicInteger(0);
             AtomicInteger totalOutputTokens = new AtomicInteger(0);
 
@@ -818,6 +859,30 @@ public class AgentService implements SubAgentRunner {
 
                     // 逐个执行工具请求
                     for (ToolExecutionRequest req : aiMessage.toolExecutionRequests()) {
+                        // V2.17.5/F1 循环守卫：同参重复调用第 3 次注入提示、第 20 次终止 turn
+                        String loopKey = req.name() + "#" + String.valueOf(req.arguments());
+                        int repeat = toolRepeatCount.merge(loopKey, 1, Integer::sum);
+                        if (repeat >= LOOP_GUARD_TERMINATE_REPEATS) {
+                            String msg = String.format(
+                                    "[循环守卫] 工具 '%s' 以相同参数重复调用 %d 次，终止本轮执行防死循环。",
+                                    req.name(), repeat);
+                            log.warn("[F1] {} sessionId={}", msg, sessionId);
+                            sink.next(AgentStreamResponse.done(msg, iterNum, toolsUsed, targetModel,
+                                    totalInputTokens.get(), totalOutputTokens.get()));
+                            sink.complete();
+                            if (sessionMode) {
+                                persistAssistantExchange(sessionId, userId, targetModel, msg,
+                                        totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
+                            }
+                            return;
+                        }
+                        boolean nudge = repeat >= LOOP_GUARD_NUDGE_REPEATS;
+                        if (nudge) {
+                            sink.next(AgentStreamResponse.thought(String.format(
+                                    "[系统提示] 工具 '%s' 已以相同参数第 %d 次调用——请检查参数是否正确、\n"
+                                            + "考虑换用其他方式或直接总结当前结果，避免无效循环。",
+                                    req.name(), repeat), iterNum));
+                        }
                         sink.next(AgentStreamResponse.action(req.name(), req.arguments(), iterNum));
 
                         String toolCallId = req.id() != null ? req.id() : UUID.randomUUID().toString();
@@ -844,9 +909,20 @@ public class AgentService implements SubAgentRunner {
                                 }
                                 boolean approved = approvalWaiter.waitDecision(sink, toolCallId);
                                 if (approved) {
-                                    result = executeWithDispatch(req, sessionId, finalAgentId, userId, turnRunId);
-                                    if (!toolsUsed.contains(req.name())) {
-                                        toolsUsed.add(req.name());
+                                    // V2.17.5/F2 审批后参数绑定校验（TOCTOU：确认执行 A、实际执行 B）——
+                                    // 审批快照（toolName+params）与当前请求二次比对，漂移即拒（fail-closed）
+                                    if (isApprovalSnapshotDrifted(approval.getRequest(), req)) {
+                                        result = String.format(
+                                                "[安全拦截] 工具 '%s' 审批通过后参数发生变化，与审批快照不一致，未执行。"
+                                                        + "请重新发起调用与审批。",
+                                                req.name());
+                                        auditService.record("agent.approval_param_drift", "tool", req.name(),
+                                                java.util.Map.of("toolCallId", toolCallId), false);
+                                    } else {
+                                        result = executeWithDispatch(req, sessionId, finalAgentId, userId, turnRunId);
+                                        if (!toolsUsed.contains(req.name())) {
+                                            toolsUsed.add(req.name());
+                                        }
                                     }
                                 } else {
                                     result = String.format(
