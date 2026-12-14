@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.17.2] - 2026-12-14
+
+### Fixed
+- **low-01 低危杂项第一批（A 组 5 条 + B7/B13 + C12）**：
+  - **A2 zip 炸弹防护**：`DocumentParseService` 解析上限——PDF ≤500 页、DOCX/纯文本解压后 ≤5M 字符、明文流 60MB 硬上限
+  - **A3 SysToken 改存 SHA-256 哈希**：V20 迁移回填存量明文；saveToken/校验/登出/refresh 全链路哈希比对（存量 token 需重新登录一次）
+  - **A4 历史消息图片可访问**：`getMessagesBySessionId` 返回前对 object key 二次预签名（兼容历史 http URL；单项失败降级原值）——修复旧对话图片 403
+  - **A5 压缩两阶段写原子化**：摘要+压缩标记+时间线 marker 拆入 `@Transactional applyCompactWrites`（@Lazy selfProxy 规避自调用；LLM 调用仍在事务外）
+  - **A6 删库级联清理补全**：`deleteLibrary` 复用 `deleteDocument` 语义（物理清 chunk/向量 + 软删文档 + 删 MinIO 对象）
+  - **B7 嵌入模型 is_active**：候选端点仅激活行；库级解析停用视同失效降级 bm25-only
+  - **B13 向量 SQL `${dimension}` 白名单**：`requireSafeDimension`（1–16000）两处调用入口收敛
+  - **C12 文档口径校准**：README 中英实测更新（25 表/62 测试类/120 端点）
+- B1 stream-status 经核实已过时（V2.13.1 已接通全链路）；C1 与 P0/sec-09 重复（已修）；C8（memory_entry 向量分离）拆独立版本；C10/C11 需决策
+- Tests：全量回归 362 全绿
 ## [v2.17.1] - 2026-12-14
 
 ### Fixed
