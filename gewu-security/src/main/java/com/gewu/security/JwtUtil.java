@@ -37,6 +37,19 @@ public class JwtUtil {
     @Value("${jwt.expiration:86400}")
     private Long expiration; // 默认24小时（秒）
 
+    /**
+     * V2.17.1 flaky 根治：时间源可注入。
+     * exp/created 一律取本 Clock——生产为系统时钟；测试注入 Clock.fixed 后
+     * 时间敏感断言可写精确值（不再需要秒级 floor 容差）。
+     * exp 单位仍遵守 JWT 规范（秒），变化的是 now 的来源而非单位。
+     */
+    private java.time.Clock clock = java.time.Clock.systemDefaultZone();
+
+    /** 测试/特殊场景注入固定时钟（Spring 环境下保持默认系统时钟，无需配置） */
+    void setClock(java.time.Clock clock) {
+        this.clock = clock;
+    }
+
     private byte[] getKeyBytes() {
         return secret.getBytes(StandardCharsets.UTF_8);
     }
@@ -79,11 +92,11 @@ public class JwtUtil {
     }
 
     /**
-     * 检查令牌是否过期
+     * 检查令牌是否过期（V2.17.1：走注入时钟——与签发侧同一时间源，测试可精确控制时间推进）
      */
     private Boolean isTokenExpired(String token) {
         final Date expirationDate = getExpirationDateFromToken(token);
-        return expirationDate.before(new Date());
+        return expirationDate.before(new Date(clock.millis()));
     }
 
     /**
@@ -124,8 +137,9 @@ public class JwtUtil {
         Map<String, Object> payload = new HashMap<>();
         payload.put("sub", username);
         payload.put("typ", tokenType);
-        payload.put("created", System.currentTimeMillis() / 1000);
-        payload.put("exp", System.currentTimeMillis() / 1000 + expireTime);
+        long nowMillis = clock.millis();
+        payload.put("created", nowMillis / 1000);
+        payload.put("exp", nowMillis / 1000 + expireTime);
         return JWTUtil.createToken(payload, getKeyBytes());
     }
 

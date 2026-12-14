@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.17.1] - 2026-12-14
+
+### Fixed
+- **flaky 测试根治（JWT exp 秒级 floor 消除）**：`JwtUtil` 引入可注入 `Clock`（默认系统时钟，Spring 零配置；`setClock` 供测试），`doGenerateToken` 与 `isTokenExpired` 统一走注入时钟——exp 单位仍守 JWT 规范秒，变化的是时间源。`refreshTokenOutlivesAccessToken` 断言由容差区间改为精确 `6×86400`；新增固定时钟精确时间戳、时钟推进过期判定 2 用例。验收：全量回归 362 全绿（354 + 8）+ security 模块连跑 100 次 0 失败
 ## [v2.17.0] - 2026-12-14
 
 ### Security

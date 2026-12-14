@@ -76,11 +76,48 @@ class JwtUtilTokenTypeTest {
         String refresh = jwtUtil.generateRefreshToken("alice");
         long accessExp = jwtUtil.getExpirationDateFromToken(access).getTime();
         long refreshExp = jwtUtil.getExpirationDateFromToken(refresh).getTime();
-        // 7×86400 − 86400 = 6×86400 秒；exp 用秒级 floor 截断，两次签发若跨秒边界
-        // 则 refresh 的 floor 比 access 多 1（floor 只向下取整，不可能更小），容差上界 +1 秒
+        // V2.17.1：exp 由注入时钟产生，两次签发在同一固定时刻——差值精确，无容差
         long diffSeconds = (refreshExp - accessExp) / 1000;
-        assertTrue(diffSeconds >= 6 * 86400 && diffSeconds <= 6 * 86400 + 1,
-                "refresh 与 access 的过期差应为 6 天，实际 " + diffSeconds + "s");
+        assertEquals(6 * 86400, diffSeconds, "refresh 与 access 的过期差应精确为 6 天");
+    }
+
+    @Test
+    @DisplayName("V2.17.1：固定时钟下 exp/created 精确可断言（flaky 根治验证）")
+    void fixedClockGivesExactTimestamps() throws Exception {
+        java.time.Clock fixed = java.time.Clock.fixed(
+                java.time.Instant.parse("2026-12-14T08:00:00Z"), java.time.ZoneOffset.UTC);
+        jwtUtil.setClock(fixed);
+
+        String token = jwtUtil.generateToken("alice");
+        long exp = jwtUtil.getExpirationDateFromToken(token).getTime();
+        // 固定时钟：exp 精确 = 2026-12-14T08:00:00Z + 86400s，无秒级 floor 漂移
+        assertEquals(java.time.Instant.parse("2026-12-15T08:00:00Z").toEpochMilli(), exp);
+        assertEquals("alice", jwtUtil.getUsernameFromToken(token));
+        assertTrue(jwtUtil.validateToken(token, "alice"));
+    }
+
+    @Test
+    @DisplayName("V2.17.1：时钟推进后令牌过期（isTokenExpired 走注入时钟语义）")
+    void tokenExpiresWithInjectedClock() throws Exception {
+        java.time.Clock mutable = new java.time.Clock() {
+            private long millis = java.time.Instant.parse("2026-12-14T08:00:00Z").toEpochMilli();
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public long millis() { return millis; }
+            @Override public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(millis); }
+            void advance(long ms) { millis += ms; }
+        };
+        jwtUtil.setClock(mutable);
+
+        String token = jwtUtil.generateToken("alice");
+        String username = jwtUtil.getUsernameFromToken(token);
+        assertTrue(jwtUtil.validateToken(token, username), "签发时刻应有效");
+
+        // 推进 86401 秒（超 access 有效期 1 秒）：签发侧时钟与校验侧共用同一实例，应判定过期
+        java.lang.reflect.Method advance = mutable.getClass().getDeclaredMethod("advance", long.class);
+        advance.setAccessible(true);
+        advance.invoke(mutable, (86400L + 1) * 1000);
+        assertFalse(jwtUtil.validateToken(token, username), "时钟推进后应过期");
     }
 
     @Test
