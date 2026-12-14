@@ -380,6 +380,8 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 ## 部署形态
 
+> **信任边界与单实例语义**：输入信任分级、密钥边界、水平扩容禁区清单见 [docs/TRUST-MODEL.md](./TRUST-MODEL.md)（V2.17.4）。
+
 后端 jar（Dockerfile 多阶段 + layertools 分层）+ `pgvector/pgvector:pg16`；前端 nginx 托管 dist + `/api` 反代（SSE 需 `proxy_buffering off`）。详见 `docs/DEPLOY.md`。
 
 ## U4 Redis 中间件
