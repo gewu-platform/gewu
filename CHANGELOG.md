@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.17.5] - 2026-12-14
+
+### Added
+- **feat-03 Agent 运行时健壮性（对标 OpenClaw，第一批）**：
+  - **F1 工具循环守卫**：同工具同参数重复调用第 3 次向模型注入跳出提示、第 20 次终止 turn（防死循环烧 token）；与 `maxIterations`（turn 级硬上界）并存不重叠
+  - **F2 审批后参数绑定校验**（强化挂起式审批网关）：审批通过执行前比对快照（toolCallId/toolName/params），漂移即拒 + 审计留档 agent.approval_param_drift；快照缺失/无 params 保守拒绝（fail-closed）——落地 AI/LLM 攻击面「动作确认绑定」防线
+  - **F3 子代理工具面核实**：已走 agent 定义白名单（V2.11.0 R3/T3.1 交集过滤，派发同步生效），无需改造
+- 新增 `ApprovalSnapshotDriftTest` 6 用例（一致放行/参数漂移/工具漂移/callId 漂移/快照缺失/无 params，全 fail-closed）
+- `TRUST-MODEL.md` 「动作确认绑定」条目更新为已防护
+
+### Tests
+- 全量回归 370 全绿（364 + 6，2 既有 skipped）
+
+## [v2.17.4] - 2026-12-14
+
+### Added
+- **arch-02 信任边界与单实例语义声明**（纯文档）：新增 `docs/TRUST-MODEL.md`——九类输入信任分级（含防线锚点）、密钥边界明示、九组件水平扩容禁区清单与升级路径排序；DEPLOY/ARCHITECTURE 双向链接；无代码变更
+
+## [v2.17.3] - 2026-12-14
+
+### Tests
+- **安全关键路径测试保护（low-02 第一批）**：
+  - `JwtAuthenticationFilterTest` 5 用例：有效认证建立 / 无效签名匿名 / refresh 冒充 access 拒绝（sec-04 联动）/ DB 行失效联动（登出改密）/ 无头匿名通过
+  - `UsageQuotaServiceCheckQuotaTest` 5 用例：Redis 快路径 429 / DB 回源 429 并回填 / 未超限放行 / 配额开关关闭 / 匿名放行（sec-06/mid-06 闸门本体）
+- **CI 门禁骨架**：`.github/workflows/ci.yml`（JDK 17 mvn test；前端为指向 gewu-web 独立仓的占位 job）
+- 全量回归 364 全绿；MockMvc 越权矩阵（需 Testcontainers 基建）与审批网关状态机列第二批
+
 ## [v2.17.2] - 2026-12-14
 
 ### Fixed
@@ -45,7 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 新增 `JwtUtilTokenTypeTest` 6 用例（typ 双向校验/access 冒充 refresh 拒绝/篡改拒绝）；全仓 353 全绿（347 + 6）
 
 ### Tests
-- 新增 `JwtUtilTokenTypeTest` 6 用例（typ 双向校验/access 冒充 refresh 拒绝/篡改拒绝）；全仓 353 全绿（347 + 6）
 - 修复 `refreshTokenOutlivesAccessToken` flaky：`exp` 为秒级 floor 截断，两次签发跨秒边界时 refresh−access 恒 ≥ 精确 6d 且可能 +1s，容差区间由 `[6d−1, 6d]` 修正为 `[6d, 6d+1]`
 - P1 批次回归复验（2026-12-14，JDK 17 + Maven 3.9.4）：全仓 366 全绿（347 + 6 security + 6 common 状态码映射 + 7 RBAC 双轨，另 2 既有 skipped）
 - 新增 `GlobalExceptionHandlerHttpStatusTest` 6 用例（4xx/5xx 直传 / 非法与 2xx code 回落 500 / 400 映射 / 500 不泄内部信息）

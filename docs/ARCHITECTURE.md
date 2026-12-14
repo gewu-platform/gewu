@@ -283,7 +283,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 **新建会话 pending 交互（V2.8.1 ④，前端）**：点击「新建会话」仅置本地 pending 态（不调创建接口、不入库、不出现在会话列表）；首条消息发送时真实创建全新会话（fresh create，不复用已有活跃会话）并设置默认名 New Session；切换到其他会话时 pending 静默丢弃（无 DB 副作用）。
 
-## 数据模型（PostgreSQL + pgvector，23 表）
+## 数据模型（PostgreSQL + pgvector，25 表）
 
 | 表 | 说明 |
 |---|---|
@@ -546,7 +546,7 @@ V11 回归修复把同一 `runId` 挂到 `workflow_runtime.run_id`：`WorkflowEn
 否则新库必须依赖 Flyway 跑完才有完整结构——这是依赖启动顺序的隐性坑。
 两边都使用 `IF NOT EXISTS`，重复执行安全。
 
-- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），23 表全量幂等
+- `database/gewu-init.sql`：**建库真相源**（Docker compose / 空库初始化），25 表全量幂等
 - `database/migrations/V{n}__*.sql`：**Flyway 增量**，只管 V2+ 变更（与 init.sql 同目录）
 
 `baseline-on-migrate=true` + `baseline-version=1`：已有库首次启动打基线，仅应用增量；
