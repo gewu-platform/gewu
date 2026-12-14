@@ -48,7 +48,7 @@
 | GET | `/sessions` | 会话列表 |
 | GET | `/session/{id}` | 会话详情 |
 | GET | `/session/{id}/messages` | 历史消息（V2.13.2：assistant 消息携带 `evidence` 溯源证据 JSON 数组；V2.16.0：证据条目含 `verifiedConfidence` 引证置信信号，`content` 已剥离越界 `[n]` 引用） |
-| GET | `/session/{id}/stats` | 会话 token 统计 |
+| GET | `/session/{id}/stats` | 会话 token 统计（P1/mid-06：归属校验，非 owner/admin 返回 403） |
 | DELETE | `/session/{id}` | 删除会话（**级联删除其全部派生子会话与子消息**，V2.8.1；子会话无子级，单层遍历） |
 | POST | `/session/{id}/clear` | 清空历史 |
 | POST | `/message` | 同步对话（P0/sec-01：携带 `sessionId` 时强制归属校验，非 owner/admin 返回 403） |
@@ -141,10 +141,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/tools` | 全量工具规格 |
+| GET | `/tools` | 全量工具规格（P1/mid-06：需登录，原公开接口泄露内部工具面） |
 | GET | `/health` | 健康探活（工具数 / 工具名清单 / 引擎标识） |
 | GET | `/available-tools` | 当前可用工具 |
-| GET | `/approval/pending` | 待审批列表 |
+| GET | `/approval/pending` | 待审批列表（P1/mid-06：仅 ADMIN） |
 | POST | `/approval/approve` | 批准（body: toolCallId） |
 | POST | `/approval/reject` | 拒绝 |
 
@@ -458,6 +458,10 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | 配额 | 用户当日 token 用量超上限 | `429` + `{"code":429,"message":"今日 token 配额已用完（used/limit）"}` |
 
 **分层语义**：限流管**速率**（先行拒绝，被限请求不消耗配额）；配额管**每日总量**。两者错误码同为 429，靠 message 区分。阈值见 [DEPLOY.md](./DEPLOY.md) `GEWU_RATELIMIT_*`。
+
+**HTTP 状态码（P1/mid-05）**：全局异常处理器返回**真实 HTTP 状态码**（此前全部 200 + body code）——`BizException` 的 code 直传为 HTTP 状态（401/403/404/429 等合法值；2xx 与未知值回落 500）。body 仍为 `{code,message,data}` 结构，前端按 `body.code` 分支的逻辑不受影响；按 `response.status` 处理的调用方（拦截器/网关/监控）自此可用。
+
+**客户端 IP 解析（P1/mid-05）**：限流/审计/登录三处统一走 `ClientIpResolver`——`gewu.security.trust-forwarded-for=false`（默认）取 `remoteAddr`（直连部署不可被 XFF 伪造绕过限流）；部署在会重写 XFF 的可信反代后置 true。
 
 ---
 ## 认证（/api/auth）

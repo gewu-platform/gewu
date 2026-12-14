@@ -344,6 +344,33 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 - `GewuCrypto`：prod profile（`GEWU_PROFILE`/`SPRING_PROFILES_ACTIVE` 含 prod）下 `GEWU_ENCRYPT_KEY` 未配置直接抛异常拒绝加解密（fail-fast）；开发环境回退 DEV 密钥并打强告警；两个 compose 文件已强制注入该变量
 - 前端 XSS 防线单点收敛：`gewu-web/src/utils/markdown.js`（marked + DOMPurify），`ChatView`/`AgentView`/`PromptView` 全部改走净化渲染，禁止视图内裸 `marked.parse + v-html`
 
+### P1 架构与可靠性加固（2026-12-11，竞品对标审计产出）
+
+**RBAC 双轨（arch-01 第一步）**：
+
+- 新增 `sys_role`/`sys_user_role` 两表（V18 迁移 + init.sql 同步，ADMIN/USER 种子），Spring 角色 = `ROLE_{code}`
+- `CustomUserDetailsService`：名单制（`AdminAccounts`）与 DB 显式授予双轨叠加——存量行为零改变；DB 查询失败降级名单制（可用性优先）
+- 第二步（权限点化 `@PreAuthorize` 替换 URL 前缀）待排期
+
+**可靠性（mid-01/02/04）**：
+
+- 审批等待事件唤醒：`AgentApprovalWaiter.waitDecision` 从 200ms 忙轮询改为 `future.get` 一次阻塞 + 独立 daemon 看护线程（心跳/超时/取消）；SSE 流式端点挂接 `disposable.dispose()`（客户端断开即取消上游模型调用，不再空转计费）
+- 知识索引孤儿治理：`KnowledgeIndexRecovery`（启动恢复 processing→failed + 每 10 分钟巡检超 30 分钟孤儿）；索引池拒绝策略 CallerRuns→Abort，队列满文档转 failed（不再在 HTTP 线程同步跑分钟级解析）；处理失败清理半写 chunk
+- 向量数据完整性：`document_chunk_vector` 唯一约束 `(chunk_id, model_id)`（V19 迁移，历史重复清理），`insertVector` `ON CONFLICT DO UPDATE`；重嵌入完成后幂等补建分维度 HNSW 索引
+- 事务边界：`sendTextMessage` 移除方法级事务（LLM 调用不再占 Hikari 连接数十秒）；落库由 `ChatMessageService.saveMessage` 短事务各自保证
+- 并发快照：模型配置表与 `WorkflowDefinitionRegistry` 均改 copy-on-write 不可变快照（volatile 引用整体替换，读侧零 IO 零中间态）
+- 任务兜底：`recoverOrphans` 扩至 queued 行；`TaskRuntimeRecovery` 每 5 分钟巡检 running/queued 超 2×execTimeoutMs 的 stale 任务（一次性看门狗的兜底）
+
+**传输与日志（mid-05）**：
+
+- `GlobalExceptionHandler` 返回真实 HTTP 状态码（`ResponseEntity`，业务 code 直传，2xx/未知值回落 500）——body 仍 R 结构，前端 `response.status === 401` 判断自此生效
+- IP 解析收敛：新增 `ClientIpResolver`（`gewu.security.trust-forwarded-for`，默认 false 取 remoteAddr；可信反代后开启取 XFF 首地址），限流/审计/登录三处统一，防 XFF 伪造绕过限流
+- 日志降级：`com.gewu` DEBUG→`${GEWU_LOG_LEVEL:INFO}`；MyBatis SQL 日志 StdOutImpl→Slf4jImpl（不再绕过级别直打全部 SQL）；embedding 关闭请求/响应日志（PII 防泄露）
+
+**权限收敛（mid-06）**：
+
+- `/api/agent/tools` 要求认证（原 permitAll 泄露内部工具面）；`/api/agent/approval/pending` 仅 ADMIN；`GET /api/chat/session/{id}/stats` 补 `ensureAccessible` 归属闸门
+
 ## 扩展点
 
 - **新工具**：`docs/EXTEND-TOOL.md`（@Component + @Tool 即插即用）

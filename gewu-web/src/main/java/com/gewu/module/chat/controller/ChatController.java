@@ -187,7 +187,7 @@ public class ChatController {
         AtomicInteger outputTokens = new AtomicInteger(0);
 
         try {
-            conversationService.streamTextMessage(sessionIdFinal, request.getMessage(),
+            reactor.core.Disposable disposable = conversationService.streamTextMessage(sessionIdFinal, request.getMessage(),
                             request.getSystemPrompt(), model, currentUserId,
                             request.getImageKeys(), request.getFileKeys())
                     .doOnNext(chunk -> {
@@ -227,6 +227,10 @@ public class ChatController {
                         emitter.complete();
                     })
                     .subscribe();
+            // P1/mid-01：客户端断开/超时即取消上游——模型调用停止，不再继续计费落库
+            emitter.onCompletion(disposable::dispose);
+            emitter.onTimeout(disposable::dispose);
+            emitter.onError(t -> disposable.dispose());
         } catch (Exception e) {
             emitter.completeWithError(e);
         }

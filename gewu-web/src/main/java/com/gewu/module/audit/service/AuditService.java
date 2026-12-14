@@ -31,6 +31,8 @@ import java.util.Map;
 public class AuditService {
 
     private final AuditLogMapper auditLogMapper;
+    /** P1/mid-05：统一 IP 解析（XFF 可信代理门控，防伪造绕过/污染审计） */
+    private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
 
     /** 疑似密钥的键名片段（出现即掩码，防误落明文） */
     private static final String[] SECRET_HINTS = {
@@ -90,12 +92,8 @@ public class AuditService {
     }
 
     private String resolveIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        String ip = request.getRemoteAddr();
-        return ip == null ? null : ip;
+        // P1/mid-05：统一收敛到 ClientIpResolver（trust-forwarded-for 门控）
+        return clientIpResolver.resolve(request);
     }
 
     /**

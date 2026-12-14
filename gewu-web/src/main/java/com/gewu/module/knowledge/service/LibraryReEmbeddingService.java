@@ -45,6 +45,8 @@ public class LibraryReEmbeddingService {
     private final DocumentChunkMapper chunkMapper;
     private final DocumentChunkVectorMapper vectorMapper;
     private final ModelProviderService modelProviderService;
+    /** P1/mid-03：重嵌入产生新维度后补建分维度部分 HNSW 索引（直接执行 DDL） */
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /** 防并发重入：同一时刻只允许一个重嵌入任务 */
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -166,10 +168,47 @@ public class LibraryReEmbeddingService {
 
             log.info("[re-embed] finished: libraryId={} docs={}/{} failed={} elapsedMs={}",
                     libraryId, doneDocs, docs.size(), failedDocs, System.currentTimeMillis() - start);
+
+            // P1/mid-03：新维度出现后补建分维度部分 HNSW 索引——缺索引时该维度检索
+            // 静默退化为 Seq Scan（数据量增长后明显变慢）；幂等（已存在跳过）。
+            ensureHnswIndexes();
         } catch (Exception e) {
             log.error("[re-embed] failed: libraryId={}", libraryId, e);
         } finally {
             running.set(false);
+        }
+    }
+
+    /**
+     * P1/mid-03：为向量表中实际出现的每个维度补建分维度表达式部分 HNSW 索引（幂等）。
+     *
+     * <p>与 V16 迁移 DO 块同款 SQL（表达式 embedding::vector(N) + WHERE dimension=N）；
+     * 索引名固定 idx_chunk_vector_hnsw_dim_{N}。失败仅告警不抛出（检索仍可用，
+     * 但慢——运维可从日志发现）。先收集维度再逐个建（同会话游标未关闭时不能 CREATE INDEX）。</p>
+     */
+    private void ensureHnswIndexes() {
+        try {
+            List<Integer> dims = jdbcTemplate.queryForList(
+                    "SELECT DISTINCT dimension FROM document_chunk_vector WHERE dimension IS NOT NULL",
+                    Integer.class);
+            for (Integer dim : dims) {
+                if (dim == null || dim <= 0) {
+                    continue;
+                }
+                String idxName = "idx_chunk_vector_hnsw_dim_" + dim;
+                Boolean exists = jdbcTemplate.queryForObject(
+                        "SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE indexname = ?)",
+                        Boolean.class, idxName);
+                if (!Boolean.TRUE.equals(exists)) {
+                    // dimension 为 INT 列来源，非用户输入——拼接安全（typmod 字面量不可参数化）
+                    jdbcTemplate.execute("CREATE INDEX " + idxName
+                            + " ON document_chunk_vector USING hnsw ((embedding::vector(" + dim
+                            + ")) vector_cosine_ops) WHERE dimension = " + dim);
+                    log.info("[re-embed] 已补建分维度 HNSW 索引：{}", idxName);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[re-embed] 补建 HNSW 索引失败（检索可降级但不报错）：{}", e.getMessage());
         }
     }
 

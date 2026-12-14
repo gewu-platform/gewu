@@ -76,9 +76,10 @@ class JwtUtilTokenTypeTest {
         String refresh = jwtUtil.generateRefreshToken("alice");
         long accessExp = jwtUtil.getExpirationDateFromToken(access).getTime();
         long refreshExp = jwtUtil.getExpirationDateFromToken(refresh).getTime();
-        // 7×86400 − 86400 = 6×86400 秒；两次签发的 now 差异在毫秒级，向下取整容差 1 秒
+        // 7×86400 − 86400 = 6×86400 秒；exp 用秒级 floor 截断，两次签发若跨秒边界
+        // 则 refresh 的 floor 比 access 多 1（floor 只向下取整，不可能更小），容差上界 +1 秒
         long diffSeconds = (refreshExp - accessExp) / 1000;
-        assertTrue(diffSeconds >= 6 * 86400 - 1 && diffSeconds <= 6 * 86400,
+        assertTrue(diffSeconds >= 6 * 86400 && diffSeconds <= 6 * 86400 + 1,
                 "refresh 与 access 的过期差应为 6 天，实际 " + diffSeconds + "s");
     }
 

@@ -85,7 +85,9 @@ public class SecurityConfig {
             // V2.2.0 A2：可观测端点——健康检查公开，指标仅 ADMIN（避免泄露内部细节）
             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
             .requestMatchers("/actuator/**").hasRole("ADMIN") // Agent 健康检查无需认证
-                .requestMatchers("/api/agent/tools").permitAll()  // Agent 工具列表无需认证
+                // P1/mid-06：工具清单要求认证（原 permitAll 泄露内部工具面）；审批待办仅 ADMIN
+                .requestMatchers("/api/agent/tools").authenticated()
+                .requestMatchers("/api/agent/approval/pending").hasRole("ADMIN")
                 // P8b 权限管控：Agent 定义管理与工具审批仅管理员（ROLE_ADMIN）
                 .requestMatchers("/api/settings/**").hasRole("ADMIN")
                 // V2.10.0 R2：历史 chunk 重索引为运维操作，仅管理员

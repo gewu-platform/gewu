@@ -59,7 +59,8 @@ class LibraryReEmbeddingServiceTest {
     @BeforeEach
     void setUp() {
         service = new LibraryReEmbeddingService(libraryMapper, documentMapper,
-                chunkMapper, vectorMapper, modelProviderService);
+                chunkMapper, vectorMapper, modelProviderService,
+                org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
         // 目标模型输出 1024 维向量
         Response<Embedding> resp = Response.from(new Embedding(new float[1024]));
         lenient().when(embeddingModel.embedAll(anyList()))

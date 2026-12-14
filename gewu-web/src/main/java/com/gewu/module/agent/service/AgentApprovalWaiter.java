@@ -22,8 +22,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * 的包级双向依赖，与本次重构「消除循环依赖」的目标相悖。
  * 待 {@code AgentExecutionService} 下沉到叶子包后，本类可一并迁移。</p>
  *
- * <p>线程模型：{@link #waitDecision} 在 SSE 流式线程上阻塞轮询（200ms 间隔），
- * 由 {@link #completeDecision}（Controller 线程）唤醒。凭证表用 ConcurrentHashMap 保证可见性。</p>
+ * <p>线程模型（P1/mid-01 重构）：{@link #waitDecision} 在 SSE 流式线程上一次阻塞
+ * `future.get(timeout)`（事件唤醒，不忙轮询）；决策到达（{@link #completeDecision}，Controller 线程）
+ * 或看护线程检测到超时/SSE 取消时完成 future 即时唤醒。凭证表用 ConcurrentHashMap 保证可见性。</p>
  */
 @Slf4j
 public class AgentApprovalWaiter {
@@ -34,8 +35,11 @@ public class AgentApprovalWaiter {
     /** 审批等待期心跳间隔 15s（防代理断连） */
     private static final long APPROVAL_PING_INTERVAL_MS = 15 * 1000L;
 
-    /** 轮询粒度：过密空转 CPU，过疏影响响应体感 */
+    /** 轮询粒度（仅看护线程心跳用）：过密空转 CPU，过疏影响响应体感 */
     private static final long POLL_INTERVAL_MS = 200L;
+
+    /** 兜底超时宽限：future.get 的上限 = 看护线程超时 + 心跳间隔余量 */
+    private static final long PING_GRACE_MS = APPROVAL_PING_INTERVAL_MS * 2;
 
     /**
      * 审批闸门。由 new 创建而非 Spring Bean —— V2.1.0 的既有设计，
@@ -77,6 +81,10 @@ public class AgentApprovalWaiter {
     /**
      * 流式循环内挂起等待审批决策（同一 SSE 流续跑）。
      *
+     * <p>P1/mid-01 重构：事件唤醒替代 200ms 忙轮询——`future.get(timeout)` 让出 CPU，
+     * 决策到达时 `completeDecision` 即时唤醒；心跳与 SSE 取消检测改由独立看护线程承担
+     * （等待线程一次阻塞 `get` 即可，不再自旋）。轮询参数保留常量但仅看护线程使用。</p>
+     *
      * @param sink       SSE 出口，用于发送心跳 ping
      * @param toolCallId 审批凭证
      * @return true=批准（原地执行工具），false=拒绝／超时／流已取消／异常
@@ -84,34 +92,52 @@ public class AgentApprovalWaiter {
     public boolean waitDecision(FluxSink<AgentStreamResponse> sink, String toolCallId) {
         CompletableFuture<Boolean> future = new CompletableFuture<>();
         decisions.put(toolCallId, future);
-        try {
+        // 心跳 + 取消检测看护线程：daemon，超时/取消/断连时完成 future 主线程即醒
+        Thread keeper = new Thread(() -> {
             long deadline = System.currentTimeMillis() + APPROVAL_TIMEOUT_MS;
             long nextPing = System.currentTimeMillis() + APPROVAL_PING_INTERVAL_MS;
-            while (!future.isDone()) {
-                if (sink.isCancelled()) {
-                    future.cancel(true);
-                    return false;
+            try {
+                while (!future.isDone()) {
+                    if (sink.isCancelled()) {
+                        future.cancel(true);
+                        return;
+                    }
+                    if (System.currentTimeMillis() >= deadline) {
+                        log.warn("[ApprovalGateway] 审批等待超时：toolCallId={}", toolCallId);
+                        future.complete(false);
+                        return;
+                    }
+                    if (System.currentTimeMillis() >= nextPing) {
+                        sink.next(AgentStreamResponse.ping());
+                        nextPing = System.currentTimeMillis() + APPROVAL_PING_INTERVAL_MS;
+                    }
+                    Thread.sleep(POLL_INTERVAL_MS);
                 }
-                if (System.currentTimeMillis() >= deadline) {
-                    log.warn("[ApprovalGateway] 审批等待超时：toolCallId={}", toolCallId);
-                    future.complete(false);
-                    break;
-                }
-                if (System.currentTimeMillis() >= nextPing) {
-                    sink.next(AgentStreamResponse.ping());
-                    nextPing = System.currentTimeMillis() + APPROVAL_PING_INTERVAL_MS;
-                }
-                Thread.sleep(POLL_INTERVAL_MS);
+            } catch (InterruptedException ignored) {
+                // 看护线程被中断（主流程已结束），静默退出
             }
-            return future.get();
+        }, "approval-keeper-" + toolCallId);
+        keeper.setDaemon(true);
+        keeper.start();
+        try {
+            // P1/mid-01：事件唤醒——阻塞至决策完成/超时/取消，不再 200ms 自旋占用线程
+            return future.get(APPROVAL_TIMEOUT_MS + PING_GRACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            // future 由看护线程负责超时完成；此处兜底（看护线程异常消失时仍能退出）
+            future.complete(false);
+            log.warn("[ApprovalGateway] 审批等待兜底超时：toolCallId={}", toolCallId);
+            return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            future.cancel(true);
             return false;
         } catch (Exception e) {
             log.error("审批等待异常：toolCallId={}", toolCallId, e);
+            future.complete(false);
             return false;
         } finally {
             decisions.remove(toolCallId);
+            keeper.interrupt();
         }
     }
 

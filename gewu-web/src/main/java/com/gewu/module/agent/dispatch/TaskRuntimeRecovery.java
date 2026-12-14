@@ -28,17 +28,35 @@ public class TaskRuntimeRecovery {
 
     private final TaskRuntimeService taskRuntimeService;
 
+    /** P1/mid-04：执行超时配置（与 AsyncTaskDispatcher 同源；0=关闭，巡检随之不启用） */
+    @org.springframework.beans.factory.annotation.Value("${gewu.task.exec-timeout-ms:600000}")
+    private long execTimeoutMs;
+
     @EventListener(ApplicationReadyEvent.class)
     public void recoverOrphansOnStartup() {
         try {
             int recovered = taskRuntimeService.recoverOrphansOnStartup();
             if (recovered > 0) {
-                log.warn("[TaskRuntime] T1.4 重启恢复完成：{} 个 running 孤儿任务标记 failed（{}）",
+                log.warn("[TaskRuntime] T1.4 重启恢复完成：{} 个孤儿任务标记 failed（{}）",
                         recovered, RESTART_ERROR_MSG);
             }
         } catch (Exception e) {
             // 恢复失败不阻断应用启动（task_runtime 为旁路留档，可人工修正）
             log.error("[TaskRuntime] 重启恢复执行失败（不阻断启动）：{}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * P1/mid-04：运行期周期巡检（每 5 分钟）——一次性看门狗的兜底。
+     * 覆盖两类盲区：长时间 queued（积压后开始执行即脱离看门狗）与
+     * running 超过 2×超时窗口（看门狗调度异常丢失时兜底）。
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000L, initialDelay = 300_000L)
+    public void sweepStaleTasks() {
+        try {
+            taskRuntimeService.sweepStaleTasks(execTimeoutMs);
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 周期巡检异常（不影响主流程）：{}", e.getMessage());
         }
     }
 }

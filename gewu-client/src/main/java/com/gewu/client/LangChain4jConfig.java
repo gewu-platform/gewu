@@ -32,9 +32,11 @@ public class LangChain4jConfig {
     private String activeModel = "volc-lite-endpoint";
 
     /**
-     * 多模型配置 key: 模型 ID, value: 模型配置
+     * 多模型配置 key: 模型 ID, value: 模型配置。
+     * P1/mid-04：volatile + ConcurrentHashMap——refresh 采用「构建新 map 整体替换引用」
+     * （copy-on-write），请求线程读旧快照不中断，避免 clear/putAll 中间态读到空/半成品。
      */
-    private Map<String, ModelConfig> models = new HashMap<>();
+    private volatile Map<String, ModelConfig> models = new ConcurrentHashMap<>();
 
     /**
      * ChatModel 缓存池

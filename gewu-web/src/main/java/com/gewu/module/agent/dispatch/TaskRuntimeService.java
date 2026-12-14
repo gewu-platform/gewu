@@ -253,9 +253,10 @@ public class TaskRuntimeService {
     // ==================== T1.4 重启恢复 ====================
 
     /**
-     * 重启恢复：扫描 running 状态孤儿任务（应用实例启动前遗留）标记 failed + errorMsg='server restart'。
+     * 重启恢复：扫描 running + queued 状态孤儿任务（应用实例启动前遗留）标记 failed + errorMsg='server restart'。
      *
-     * <p>幂等：仅迁移 status=running 的行，重复调用无副作用；恢复失败仅告警不影响应用启动。</p>
+     * <p>P1/mid-04 扩展：queued 行纳入恢复——原实现只处理 running，重启瞬间残留的 queued 行
+     * 永久悬挂（原注释「入池即被取走」在重启窗口不成立）。幂等：仅迁移非终态行，重复调用无副作用。</p>
      *
      * @return 恢复（标记 failed）的行数
      */
@@ -267,16 +268,49 @@ public class TaskRuntimeService {
     int recoverOrphans(String errorMsg, LocalDateTime endedAt) {
         try {
             int n = taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
-                    .eq(TaskRuntimeEntity::getStatus, STATUS_RUNNING)
+                    .in(TaskRuntimeEntity::getStatus, STATUS_RUNNING, STATUS_QUEUED)
                     .set(TaskRuntimeEntity::getStatus, STATUS_FAILED)
                     .set(TaskRuntimeEntity::getErrorMsg, errorMsg)
                     .set(TaskRuntimeEntity::getEndedAt, endedAt));
             if (n > 0) {
-                log.warn("[TaskRuntime] 重启恢复：{} 个 running 孤儿任务已标记 failed（{}）", n, errorMsg);
+                log.warn("[TaskRuntime] 重启恢复：{} 个孤儿任务已标记 failed（{}）", n, errorMsg);
             }
             return n;
         } catch (Exception e) {
             log.warn("[TaskRuntime] 重启恢复失败（不影响应用启动）：err={}", e.getMessage());
+            return 0;
+        }
+    }
+
+    /**
+     * P1/mid-04：运行期周期巡检——兜底两类看门狗盲区。
+     *
+     * <p>① queued 超时：受理时注册的一次性看门狗若任务长时间排队（线程池积压），
+     * 排队时长不计执行时长，开始执行后无人再看——巡检对 queued 超过 2×execTimeoutMs
+     * 的行标记 failed（排队过久已无业务价值）。
+     * ② running 超时兜底：一次性看门狗若因线程池调度异常丢失，巡检对 running 超过
+     * 2×execTimeoutMs 的行标记 failed（双倍窗口避免与一次性看门狗竞争误标）。</p>
+     *
+     * @return 本次标记 failed 的行数（0=无异常行）
+     */
+    public int sweepStaleTasks(long execTimeoutMs) {
+        if (execTimeoutMs <= 0) {
+            return 0; // 看门狗关闭时巡检不启用（语义一致）
+        }
+        LocalDateTime threshold = LocalDateTime.now().minusNanos(execTimeoutMs * 2 * 1_000_000);
+        try {
+            int n = taskRuntimeMapper.update(null, new LambdaUpdateWrapper<TaskRuntimeEntity>()
+                    .in(TaskRuntimeEntity::getStatus, STATUS_RUNNING, STATUS_QUEUED)
+                    .lt(TaskRuntimeEntity::getCreateTime, threshold)
+                    .set(TaskRuntimeEntity::getStatus, STATUS_FAILED)
+                    .set(TaskRuntimeEntity::getErrorMsg, "stale task (sweep): no progress beyond 2x exec timeout")
+                    .set(TaskRuntimeEntity::getEndedAt, LocalDateTime.now()));
+            if (n > 0) {
+                log.warn("[TaskRuntime] 周期巡检：{} 个超时任务标记 failed（running/queued > 2x execTimeoutMs）", n);
+            }
+            return n;
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] 周期巡检失败（不影响主流程）：err={}", e.getMessage());
             return 0;
         }
     }

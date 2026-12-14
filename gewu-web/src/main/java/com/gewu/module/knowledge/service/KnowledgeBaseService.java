@@ -124,7 +124,8 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                indexingService.processDocumentAsync(docId);
+                // P1/mid-02：try 包装——队列满时标记 failed 而非 CallerRuns 同步阻塞
+                indexingService.tryProcessDocumentAsync(docId);
             }
         });
 

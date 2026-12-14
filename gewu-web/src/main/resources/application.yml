@@ -110,7 +110,9 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
     cache-enabled: false
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # P1/mid-05：SQL 日志默认走 Slf4j（受 logging.level 门控，INFO 时不输出）——
+    # 原 StdOutImpl 绕过日志级别直接打印全部 SQL（含用户消息/密钥相关字段）到控制台
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 # ==================== 服务器配置 ====================
 
@@ -138,10 +140,12 @@ server:
   port: 8081
 
 # ==================== 日志配置 ====================
+# P1/mid-05：默认 INFO（原 DEBUG 会在生产落盘业务敏感信息）；
+# 开发调试用 --logging.level.com.gewu=DEBUG 或 dev profile 临时开启
 logging:
   level:
     root: INFO
-    com.gewu: DEBUG
+    com.gewu: ${GEWU_LOG_LEVEL:INFO}
   pattern:
     # 日志格式含 traceId（空时显示 -），便于串联单次请求全部日志
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %5p [%X{traceId:--}] %-40.40logger{39} : %m%n"

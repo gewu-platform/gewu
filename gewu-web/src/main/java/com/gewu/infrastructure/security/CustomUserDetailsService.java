@@ -1,6 +1,7 @@
 package com.gewu.infrastructure.security;
 
 import com.gewu.infrastructure.security.AdminAccounts;
+import com.gewu.module.auth.mapper.SysUserRoleMapper;
 import com.gewu.module.user.entity.User;
 import com.gewu.module.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,8 @@ import java.util.List;
 public class CustomUserDetailsService implements UserDetailsService {
 
     private final UserMapper userMapper;
+    /** P1/arch-01：DB 显式角色授予（名单制双轨叠加） */
+    private final SysUserRoleMapper sysUserRoleMapper;
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
@@ -53,14 +56,29 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     /**
-     * 获取用户权限（P8b：admin 账号授 ROLE_ADMIN，其余 ROLE_USER）
+     * 获取用户权限（P8b：admin 账号授 ROLE_ADMIN，其余 ROLE_USER）。
+     *
+     * <p>P1/arch-01 第一步：叠加 sys_user_role 显式授予（join sys_role 取 code → ROLE_{code}）。
+     * 名单制与角色表双轨——存量行为零改变，DB 显式授予是增量入口（为多角色扩展预留）。
+     * DB 查询失败时降级名单制结果（可用性优先，与 Redis 降级语义一致）。</p>
      */
     private Collection<? extends GrantedAuthority> getAuthorities(User user) {
+        java.util.Set<GrantedAuthority> authorities = new java.util.LinkedHashSet<>();
         if (AdminAccounts.isAdmin(user.getUsername())) {
-            return List.of(
-                    new SimpleGrantedAuthority("ROLE_ADMIN"),
-                    new SimpleGrantedAuthority("ROLE_USER"));
+            authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
         }
-        return Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER"));
+        authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
+        // arch-01：DB 显式授予叠加（失败仅告警，不阻断认证）
+        try {
+            for (String code : sysUserRoleMapper.selectRoleCodesByUserId(user.getId())) {
+                if (code != null && !code.isBlank()) {
+                    authorities.add(new SimpleGrantedAuthority("ROLE_" + code));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[arch-01] 加载 DB 角色失败（降级名单制）：username={}, err={}",
+                    user.getUsername(), e.getMessage());
+        }
+        return List.copyOf(authorities);
     }
 }

@@ -137,6 +137,38 @@ CREATE INDEX IF NOT EXISTS idx_sys_token_status ON sys_token(status);
 CREATE INDEX IF NOT EXISTS idx_sys_token_expires_at ON sys_token(expires_at);
 
 -- ==========================================
+-- 5.1 角色表 (sys_role / sys_user_role)（P1/arch-01 第一步）
+-- 两级角色兼容名单制：AdminAccounts 名单命中 → ROLE_ADMIN（运行时授予），
+-- sys_user_role 显式授予叠加（为多角色扩展留数据结构）
+-- ==========================================
+CREATE TABLE IF NOT EXISTS sys_role (
+    id          BIGSERIAL       PRIMARY KEY,
+    code        VARCHAR(30)     NOT NULL,
+    name        VARCHAR(50)     NOT NULL,
+    description VARCHAR(200)    DEFAULT NULL,
+    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_role_code UNIQUE (code)
+);
+COMMENT ON TABLE sys_role IS '角色表（arch-01 第一步）：code 唯一，Spring 角色 = ROLE_ + code';
+COMMENT ON COLUMN sys_role.code IS '角色编码（ADMIN/USER/...），映射 SecurityContext ROLE_{code}';
+
+CREATE TABLE IF NOT EXISTS sys_user_role (
+    id          BIGSERIAL       PRIMARY KEY,
+    user_id     BIGINT          NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
+    role_id     BIGINT          NOT NULL REFERENCES sys_role(id) ON DELETE CASCADE,
+    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_user_role UNIQUE (user_id, role_id)
+);
+COMMENT ON TABLE sys_user_role IS '用户-角色关联（arch-01 第一步）：与 AdminAccounts 名单双轨并行，显式授予叠加';
+
+INSERT INTO sys_role (code, name, description) VALUES
+    ('ADMIN', '系统管理员', '全平台管理与运维操作'),
+    ('USER',  '普通用户',   '对话/知识库/提示词等常规业务操作')
+ON CONFLICT (code) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_user_role_user ON sys_user_role (user_id);
+
+-- ==========================================
 -- 6. Token 使用统计表 (token_usage)（P3）
 -- ==========================================
 CREATE TABLE IF NOT EXISTS token_usage (
@@ -268,6 +300,9 @@ COMMENT ON COLUMN document_chunk_vector.dimension IS '向量维度；分维度�
 CREATE INDEX IF NOT EXISTS idx_chunk_vector_chunk_id ON document_chunk_vector(chunk_id);
 CREATE INDEX IF NOT EXISTS idx_chunk_vector_library_dim ON document_chunk_vector(library_id, dimension);
 CREATE INDEX IF NOT EXISTS idx_chunk_vector_model ON document_chunk_vector(model_id);
+-- P1/mid-03：同 chunk 同模型向量唯一（重嵌入/重试幂等的 DB 层保证）
+CREATE UNIQUE INDEX IF NOT EXISTS uk_chunk_vector_chunk_model
+    ON document_chunk_vector (chunk_id, model_id);
 
 -- 分维度表达式部分 HNSW 索引：(embedding::vector(N))（pgvector HNSW 裸列要求固定 typmod，
 -- 无固定维度列必须走表达式形式）；检索 SQL 必须显式携带完全相同的表达式 + dimension = ? 谓词，

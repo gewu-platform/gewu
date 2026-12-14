@@ -226,7 +226,8 @@ class HybridSearchGroupingTest {
         // T4.3：直接测 LibraryReEmbeddingService 的 precheck（独立构造，避免拉起整条异步链）
         LibraryReEmbeddingService reService = new LibraryReEmbeddingService(
                 libraryMapper, org.mockito.Mockito.mock(KnowledgeDocumentMapper.class),
-                chunkMapper, vectorMapper, modelProviderService);
+                chunkMapper, vectorMapper, modelProviderService,
+                org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
         when(libraryMapper.selectById("kb-a")).thenReturn(lib("kb-a", 7L));
         // 目标模型 provider:7 已有 1024 维向量，但当前模型输出 768 维 → 维度漂移拦截
         when(vectorMapper.selectDistinctDimensionsByModel("kb-a", "provider:7")).thenReturn(List.of(1024));
@@ -242,7 +243,8 @@ class HybridSearchGroupingTest {
         // 换模型场景：旧模型 1024 维、目标模型 768 维——旧向量的维度差异是正常场景，不应拦截
         LibraryReEmbeddingService reService = new LibraryReEmbeddingService(
                 libraryMapper, org.mockito.Mockito.mock(KnowledgeDocumentMapper.class),
-                chunkMapper, vectorMapper, modelProviderService);
+                chunkMapper, vectorMapper, modelProviderService,
+                org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
         when(libraryMapper.selectById("kb-a")).thenReturn(lib("kb-a", 7L));
         when(vectorMapper.selectDistinctDimensionsByModel("kb-a", "provider:7")).thenReturn(List.of());
         when(modelProviderService.resolveEmbeddingModelForLibrary(7L)).thenReturn(libraryEmbeddingModel);
@@ -254,7 +256,8 @@ class HybridSearchGroupingTest {
     void 维度前置拦截_空库不拦截_全局默认库不拦截() {
         LibraryReEmbeddingService reService = new LibraryReEmbeddingService(
                 libraryMapper, org.mockito.Mockito.mock(KnowledgeDocumentMapper.class),
-                chunkMapper, vectorMapper, modelProviderService);
+                chunkMapper, vectorMapper, modelProviderService,
+                org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
         // 空库：目标模型无向量 → 无失配可言
         when(libraryMapper.selectById("kb-empty")).thenReturn(lib("kb-empty", 7L));
         when(vectorMapper.selectDistinctDimensionsByModel("kb-empty", "provider:7")).thenReturn(List.of());

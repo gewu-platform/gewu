@@ -37,6 +37,8 @@ public class AuthController {
     private final JwtUtil jwtUtil;
     private final SysTokenService sysTokenService;
     private final AuthThrottleService authThrottleService;
+    /** P1/mid-05：统一 IP 解析（XFF 可信代理门控，防伪造绕过登录限流） */
+    private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
 
     /**
      * 用户登录
@@ -102,21 +104,11 @@ public class AuthController {
     }
 
     /**
-     * 获取客户端真实 IP
+     * 获取客户端真实 IP。P1/mid-05：统一收敛到 ClientIpResolver
+     * （trust-forwarded-for 门控——直连部署不受 X-Forwarded-For 伪造影响）
      */
     private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        // 取第一个 IP（可能有代理）
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
+        return clientIpResolver.resolve(request);
     }
 
     /**

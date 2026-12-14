@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - 2026-12-11
+## [v2.17.0] - 2026-12-14
 
 ### Security
 - **P0 安全加固（竞品对标审计产出，9 项高危修复）**：
@@ -25,6 +25,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 - 新增 `JwtUtilTokenTypeTest` 6 用例（typ 双向校验/access 冒充 refresh 拒绝/篡改拒绝）；全仓 353 全绿（347 + 6）
+
+### Tests
+- 新增 `JwtUtilTokenTypeTest` 6 用例（typ 双向校验/access 冒充 refresh 拒绝/篡改拒绝）；全仓 353 全绿（347 + 6）
+- 修复 `refreshTokenOutlivesAccessToken` flaky：`exp` 为秒级 floor 截断，两次签发跨秒边界时 refresh−access 恒 ≥ 精确 6d 且可能 +1s，容差区间由 `[6d−1, 6d]` 修正为 `[6d, 6d+1]`
+- P1 批次回归复验（2026-12-14，JDK 17 + Maven 3.9.4）：全仓 366 全绿（347 + 6 security + 6 common 状态码映射 + 7 RBAC 双轨，另 2 既有 skipped）
+- 新增 `GlobalExceptionHandlerHttpStatusTest` 6 用例（4xx/5xx 直传 / 非法与 2xx code 回落 500 / 400 映射 / 500 不泄内部信息）
+- 新增 `CustomUserDetailsServiceRbacTest` 7 用例（名单管理员 / 普通用户 / DB 叠加 / 去重 / **DB 失败降级不阻断认证** / 脏 code 过滤 / 未知用户）
+
+### Security
+- **P1 可靠性/架构加固（竞品对标审计产出，7 项修复）**：
+  - **mid-01 审批等待忙轮询**：`AgentApprovalWaiter.waitDecision` 从 200ms 自旋改为 `future.get` 事件唤醒 + 独立看护线程（心跳/超时/取消检测）；SSE 流式端点补 `disposable.dispose()` 挂接 onCompletion/onTimeout/onError（客户端断开即停止模型调用计费）
+  - **mid-02 索引孤儿任务**：新增 `KnowledgeIndexRecovery`（启动恢复 processing→failed + 每 10 分钟巡检超 30 分钟孤儿）；索引线程池拒绝策略 CallerRuns→Abort + `tryProcessDocumentAsync` 队列满转 failed；处理失败清理半写 chunk
+  - **mid-03 向量重复行**：`document_chunk_vector` 唯一约束 `(chunk_id, model_id)`（V19 迁移 + init.sql 同步，历史重复先清理）；`insertVector` 改 `ON CONFLICT DO UPDATE`；重嵌入完成后幂等补建分维度 HNSW 索引
+  - **mid-04 事务/并发**：`sendTextMessage` 移除方法级事务（LLM 调用不再占用连接池）；模型配置表 copy-on-write（volatile + ConcurrentHashMap 快照）；`WorkflowDefinitionRegistry` 改不可变快照（启动 + 60s 定时刷新）；任务恢复扩至 queued 行 + 每 5 分钟巡检 stale 任务
+  - **mid-05 日志与状态码**：全局异常处理器返回真实 HTTP 状态码（body 仍 R 结构）；日志 DEBUG→INFO、MyBatis SQL 日志走 Slf4j 门控；embedding 关闭请求/响应日志（PII 防泄露）
+  - **mid-06 权限收敛**：`/api/agent/tools` 要求认证（原公开）；`/api/agent/approval/pending` 仅 ADMIN；`/session/{id}/stats` 补归属闸门
+
+### Added
+- **arch-01 第一步 RBAC 双轨**：新增 `sys_role`/`sys_user_role` 两表（V18 迁移 + init.sql 同步，ADMIN/USER 种子）；`CustomUserDetailsService` 叠加 DB 显式角色授予（名单制 `AdminAccounts` 保持兼容，DB 查询失败降级名单制）
+- 新增 `ClientIpResolver`（X-Forwarded-For 可信代理门控）：限流/审计/登录三处 IP 解析统一收敛，默认 `gewu.security.trust-forwarded-for=false` 取 remoteAddr，部署在可信反代后显式开启
+
+### Changed
+- `GlobalExceptionHandler` 全部返回 `ResponseEntity`：HTTP 状态码即业务 code（401/403/404/429 直传），前端 `response.status === 401` 判断自此真正生效
 
 ## [v2.16.0] - 2026-12-09
 

@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
@@ -87,13 +88,14 @@ public class ModelProviderService {
         List<LlmProvider> chats = all.stream()
                 .filter(p -> "chat".equals(p.getProviderType()))
                 .toList();
-        // 重建式合并：yml 原始配置为底座 + DB 行覆盖/追加（DB 已删除的配置不再残留运行时 map）
-        langChain4jConfig.getModels().clear();
-        langChain4jConfig.getModels().putAll(seedProps.getModels());
+        // P1/mid-04：copy-on-write——构建完整新 map 后整体替换引用，
+        // 请求线程在替换前后各自读到一致快照（旧 clear/putAll 会暴露中间态）
+        Map<String, LangChain4jConfig.ModelConfig> next = new java.util.concurrent.ConcurrentHashMap<>(seedProps.getModels());
         for (LlmProvider p : chats) {
             LangChain4jConfig.ModelConfig mc = toChatModelConfig(p);
-            langChain4jConfig.getModels().put(p.getName(), mc);
+            next.put(p.getName(), mc);
         }
+        langChain4jConfig.setModels(next);
         // 激活行覆盖 activeModel（未标记激活或 DB 无 chat 配置时保持 yml 原值）
         chats.stream().filter(p -> Boolean.TRUE.equals(p.getIsActive()))
                 .findFirst()
@@ -228,8 +230,8 @@ public class ModelProviderService {
                 .apiKey(apiKey)
                 .modelName(modelName)
                 .timeout(java.time.Duration.ofSeconds(60))
-                .logRequests(true)
-                .logResponses(true)
+                // P1/mid-05：关闭请求/响应日志——embedding 内容可能含 PII/业务敏感文本，
+                // DEBUG 落盘即泄露；排障时用抓包或临时改码
                 .build();
     }
 

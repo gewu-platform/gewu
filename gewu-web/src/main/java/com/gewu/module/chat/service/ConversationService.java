@@ -337,9 +337,15 @@ public class ConversationService {
     }
 
     /**
-     * 发送消息（支持图片 + 文档附件，V2.5.0 M2）
+     * 发送消息（支持图片 + 文档附件，V2.5.0 M2）。
+     *
+     * <p>P1/mid-04：移除方法级 @Transactional——原事务把 LLM HTTP 调用（可达数十秒）包进
+     * 事务内，长时间占用 Hikari 连接（默认池 20），高并发下连接池耗尽拖垮全站。
+     * 拆分后：读历史/构建上下文无事务（只读安全），LLM 调用无事务，
+     * 落库由 {@code ChatMessageService.saveMessage} 的方法级短事务各自保证；
+     * user/assistant 两条消息的原子性放宽为独立短事务（LLM 中断时用户消息已留痕——
+     * 与流式路径 V2.13.1 的落库语义一致）。</p>
      */
-    @Transactional
     public String sendTextMessage(String sessionId, String message, String systemPrompt, String modelId,
                                   Long userId, java.util.List<String> imageKeys,
                                   java.util.List<String> fileKeys) {

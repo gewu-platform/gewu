@@ -479,6 +479,14 @@ CGLIB 代理类只在**运行期**生成，正常编译/打包不会产生；若
 
 > 限流为**进程内令牌桶**，多实例部署时各实例独立计数。全局精确限流需改用 Redis 实现（见 ROADMAP V2.5.0）。
 
+### 安全与日志（P1/mid-05，2026-12-11）
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_SECURITY_TRUST_FORWARDED_FOR`（即 `gewu.security.trust-forwarded-for`） | `false` | 是否信任 `X-Forwarded-For` 首地址作为客户端 IP。**直连部署保持 false**（客户端可伪造 XFF 绕过登录限流/污染审计）；部署在会重写 XFF 的可信反代（nginx 已配 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`）之后才设 true |
+| `GEWU_LOG_LEVEL`（即 `logging.level.com.gewu`） | `INFO` | 应用日志级别；生产保持 INFO（DEBUG 会落盘业务敏感信息），开发调试临时开 DEBUG |
+| `gewu.task.exec-timeout-ms` | `600000`（10 分钟） | Agent 任务执行超时；每 5 分钟巡检 running/queued 超 2× 该值的 stale 任务并标记 failed（0=看门狗与巡检均关闭） |
+
 ### 技能库（V2.0.0 / V2.0.1）
 
 | 环境变量 | 默认 | 说明 |

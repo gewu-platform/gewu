@@ -44,6 +44,20 @@ public class KnowledgeIndexingService {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
+     * P1/mid-02：受理包装——队列满（RejectedExecutionException）时把文档标记 failed，
+     * 不让异常扩散到 HTTP 线程，也不再 CallerRuns 同步阻塞。
+     * 调用方（KnowledgeBaseService.saveDocument）改为经此方法受理。
+     */
+    public void tryProcessDocumentAsync(Long docId) {
+        try {
+            processDocumentAsync(docId);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            log.warn("[mid-02] 索引队列已满，文档转 failed：docId={}", docId);
+            markFailed(docId, "索引队列已满（并发上传过多），请稍后删除重传");
+        }
+    }
+
+    /**
      * 后台处理：解析 → 分块 → embed → 插 chunk → 更新 status。
      *
      * 不加类级 @Transactional——异步事务过长会长时间持连接；
@@ -169,6 +183,14 @@ public class KnowledgeIndexingService {
 
         } catch (Exception e) {
             log.error("[async] document processing failed: {}", fileName, e);
+            // P1/mid-02：失败清理已插入的部分 chunk/向量（防重传后重复行），
+            // 再标记 failed。清理失败不影响 failed 标记（可观测优先）。
+            try {
+                chunkMapper.deleteByDocumentId(docId);
+            } catch (Exception ce) {
+                log.warn("[mid-02] 失败清理 chunk 异常（不阻断 failed 标记）：docId={}, err={}",
+                        docId, ce.getMessage());
+            }
             markFailed(docId, e.getMessage());
         }
     }

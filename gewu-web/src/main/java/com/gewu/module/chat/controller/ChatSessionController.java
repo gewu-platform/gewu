@@ -173,6 +173,9 @@ public class ChatSessionController {
      */
     @GetMapping("/session/{sessionId}/stats")
     public R<TokenStatsResponse> getTokenStats(@PathVariable String sessionId) {
+        // P1/mid-06：归属闸门（与同控制器其他 sessionId 端点一致，防枚举他人 token 统计）
+        conversationService.ensureAccessible(sessionId,
+                usageQuotaService.resolveCurrentUserId(), usageQuotaService.isCurrentUserAdmin());
         com.gewu.module.chat.entity.TokenUsage stats = tokenUsageService.getSessionStats(sessionId);
         TokenStatsResponse response;
         if (stats != null) {

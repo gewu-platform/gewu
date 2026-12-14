@@ -36,6 +36,8 @@ import java.io.IOException;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitService rateLimitService;
+    /** P1/mid-05：统一 IP 解析（XFF 可信代理门控，防换头绕过限流） */
+    private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
 
     /** 对话类受限路径前缀（含流式子路径，如 /api/agent/chat/stream/session） */
     private static final String[] CHAT_PREFIXES = {
@@ -104,10 +106,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 return "u:" + s;
             }
         }
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return "ip:" + xff.split(",")[0].trim();
-        }
-        return "ip:" + (request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr());
+        // P1/mid-05：统一收敛到 ClientIpResolver（trust-forwarded-for 门控，防 XFF 伪造绕过）
+        return "ip:" + clientIpResolver.resolve(request);
     }
 }

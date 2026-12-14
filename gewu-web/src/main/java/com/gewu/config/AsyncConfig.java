@@ -26,7 +26,10 @@ public class AsyncConfig {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(200);
         executor.setThreadNamePrefix("kb-index-");
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        // P1/mid-02：拒绝策略从 CallerRuns 改为 Abort——CallerRuns 会在 HTTP 请求线程上
+        // 同步解析/嵌入大文档（分钟级），拖死请求；队列满时任务方 catch RejectedExecutionException
+        // 把文档标记 failed 并给可读提示（KnowledgeIndexingService.tryProcessDocumentAsync）。
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.initialize();
         return executor;
     }

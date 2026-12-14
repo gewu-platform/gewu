@@ -22,6 +22,12 @@
         VALUES
             (#{chunkId}, #{libraryId}, CAST(#{embedding} AS vector), #{dimension}, #{modelId},
              COALESCE(#{createTime}, CURRENT_TIMESTAMP), COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
+        <!-- P1/mid-03：唯一约束 (chunk_id, model_id) 冲突时覆盖向量（重嵌入重试幂等，防重复行放大检索） -->
+        ON CONFLICT (chunk_id, model_id)
+        DO UPDATE SET embedding = EXCLUDED.embedding,
+                      dimension = EXCLUDED.dimension,
+                      library_id = EXCLUDED.library_id,
+                      update_time = CURRENT_TIMESTAMP
     </insert>
 
     <!-- 多库联合向量检索：library_id + kd.kb_id 双层归属过滤 + 表达式 HNSW 索引对齐（embedding::vector(维度字面量)）+ model_id 同源过滤 -->
