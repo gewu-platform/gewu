@@ -13,7 +13,7 @@
 
 **Gewu** is a full-stack, enterprise-grade AI Agent platform built on **LangChain4j 1.11.7 + Spring Boot 3.2 + PostgreSQL/pgvector**. It covers six capability domains — streaming chat (true SSE), RAG knowledge base, versioned prompt management, LLM monitoring & usage reporting, agent tool orchestration (human-in-the-loop approval gateway), and a dynamic model configuration center — ready to use as an enterprise AI middle-platform foundation or a starting point for customization.
 
-> Backend ~15.7k lines of Java (156 source files + 8 test classes, 4 Maven modules) | [Frontend](https://github.com/gewu-platform/gewu-web) ~11.1k lines of Vue | 16 PG tables | 93 REST endpoints
+> Backend ~23k lines of Java (253 source files + 62 test classes, 4 Maven modules) | [Frontend](https://github.com/gewu-platform/gewu-web) ~14.7k lines of Vue | 25 PG tables | 120 REST endpoints
 
 [中文](README.md) · [API Reference](docs/API.md) · [Tool Extension](docs/EXTEND-TOOL.md) · [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
@@ -47,7 +47,7 @@ gewu/                                gewu-web/
 │   ├── mcp             MCP client & bridging
 │   ├── plugin          plugin registry
 │   └── prompt          template management
-└── database/gewu-init.sql  idempotent schema (16 tables)
+└── database/gewu-init.sql  idempotent schema (25 tables)
 ```
 
 Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -63,7 +63,7 @@ git clone https://github.com/gewu-platform/gewu-web.git
 **Prerequisites**: JDK 17, Node 18+, PostgreSQL 16 (with the pgvector extension), and one OpenAI-compatible model endpoint (Volcano Ark / DeepSeek / Qwen, etc.).
 
 ```bash
-# 1. Create the schema (idempotent script, all 16 tables + seed data)
+# 1. Create the schema (idempotent script, all 25 tables + seed data)
 psql -U postgres -d gewu -f database/gewu-init.sql
 
 # 2. Configure models (via environment variables, no code changes)

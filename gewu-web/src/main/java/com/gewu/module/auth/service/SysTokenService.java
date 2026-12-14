@@ -50,7 +50,8 @@ public class SysTokenService {
      */
     public String findDeviceIdByRefreshToken(String refreshToken) {
         try {
-            return sysTokenMapper.selectDeviceIdByRefreshToken(refreshToken);
+            // V2.17.2/A3：refresh 已哈希落库，反查传哈希
+            return sysTokenMapper.selectDeviceIdByRefreshToken(sha256(refreshToken));
         } catch (Exception e) {
             log.warn("[P19] 反查设备标识失败（忽略）：{}", e.getMessage());
             return null;
@@ -100,8 +101,9 @@ public class SysTokenService {
 
         SysToken sysToken = new SysToken();
         sysToken.setUserId(userId);
-        sysToken.setToken(token);
-        sysToken.setRefreshToken(refreshToken);
+        // V2.17.2/A3：落库存 SHA-256 哈希（不再存明文——DB 泄露即全员会话被劫持）
+        sysToken.setToken(sha256(token));
+        sysToken.setRefreshToken(refreshToken != null ? sha256(refreshToken) : null);
         sysToken.setDeviceInfo(deviceInfo);
         sysToken.setDeviceId(deviceId);
         sysToken.setIpAddress(ipAddress);
@@ -140,7 +142,8 @@ public class SysTokenService {
             return false;
         }
         LambdaQueryWrapper<SysToken> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SysToken::getToken, token)
+        // V2.17.2/A3：按哈希比对（V20 迁移已回填存量行为哈希）
+        wrapper.eq(SysToken::getToken, sha256(token))
                 .eq(SysToken::getStatus, 1)
                 .gt(SysToken::getExpiresAt, LocalDateTime.now());
         SysToken row = sysTokenMapper.selectOne(wrapper);
@@ -167,7 +170,8 @@ public class SysTokenService {
         // U4：先删 Redis 有效标记
         redisCacheService.del(TOKEN_KEY_PREFIX + sha256(token));
         LambdaQueryWrapper<SysToken> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SysToken::getToken, token)
+        // V2.17.2/A3：哈希比对
+        wrapper.eq(SysToken::getToken, sha256(token))
                 .eq(SysToken::getStatus, 1);
         SysToken sysToken = sysTokenMapper.selectOne(wrapper);
         if (sysToken != null) {
@@ -190,7 +194,8 @@ public class SysTokenService {
             return false;
         }
         LambdaQueryWrapper<SysToken> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SysToken::getRefreshToken, refreshToken)
+        // V2.17.2/A3：refresh 也按哈希比对
+        wrapper.eq(SysToken::getRefreshToken, sha256(refreshToken))
                 .eq(SysToken::getStatus, 1);
         SysToken row = sysTokenMapper.selectOne(wrapper.last("LIMIT 1"));
         if (row == null) {
@@ -234,7 +239,7 @@ public class SysTokenService {
         // U4：删除关联 access token 的 Redis 标记
         try {
             SysToken row = sysTokenMapper.selectOne(new LambdaQueryWrapper<SysToken>()
-                    .eq(SysToken::getRefreshToken, refreshToken)
+                    .eq(SysToken::getRefreshToken, sha256(refreshToken))
                     .eq(SysToken::getStatus, 1));
             if (row != null && row.getToken() != null) {
                 redisCacheService.del(TOKEN_KEY_PREFIX + sha256(row.getToken()));
@@ -242,7 +247,7 @@ public class SysTokenService {
         } catch (Exception e) {
             log.warn("[U4] 删 refresh 关联 token Redis 键失败：err={}", e.getMessage());
         }
-        sysTokenMapper.invalidateByRefreshToken(refreshToken);
+        sysTokenMapper.invalidateByRefreshToken(sha256(refreshToken));
     }
 
     /**

@@ -203,9 +203,13 @@ public class ModelProviderService {
                 libraryCacheAtVersion = version;
             }
             LlmProvider db = providerMapper.selectById(embeddingProviderId);
-            // 库绑定的供应商已删除或类型不符（T4.1 模型失效）：调用方降级 bm25-only。
+            // 库绑定的供应商已删除/类型不符/已停用（T4.1 模型失效）：调用方降级 bm25-only。
+            // V2.17.2/B7：停用（is_active=false）视同失效——不再新建实例。
             // 缓存失效结论用「失效标记键」表达（ConcurrentHashMap 不允许 null value）
-            if (db == null || !"embedding".equals(db.getProviderType())) {
+            if (db == null || !"embedding".equals(db.getProviderType())
+                    || !Boolean.TRUE.equals(db.getIsActive())) {
+                log.warn("[V2.15.0] 库级向量模型失效: providerId={}（不存在/类型不符/已停用），降级 bm25-only",
+                        embeddingProviderId);
                 log.warn("[V2.15.0] 库级向量模型失效: providerId={}（不存在或类型不符），降级 bm25-only",
                         embeddingProviderId);
                 libraryEmbeddingCache.remove(embeddingProviderId);

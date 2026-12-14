@@ -32,15 +32,18 @@ class KnowledgeLibraryServiceTest {
     @Mock
     private KnowledgeDocumentMapper documentMapper;
     @Mock
+    private KnowledgeBaseService knowledgeBaseService;
+    @Mock
     private com.gewu.module.setting.mapper.LlmProviderMapper providerMapper;
 
     private KnowledgeLibraryService service;
 
     @BeforeEach
     void setUp() {
-        // ServiceImpl 子类：@RequiredArgsConstructor 只含 documentMapper + providerMapper
+        // ServiceImpl 子类：@RequiredArgsConstructor 含 documentMapper + providerMapper + knowledgeBaseService
+        // （V2.17.2/A6 新增 baseService 用于删库级联清理；测试传 Mockito mock）
         // （libraryMapper 由基类 baseMapper 属性承接，测试里通过反射注入保证 getById/count 等基类方法可用）
-        service = new KnowledgeLibraryService(documentMapper, providerMapper);
+        service = new KnowledgeLibraryService(documentMapper, knowledgeBaseService, providerMapper);
         ReflectionTestUtils.setField(service, "baseMapper", libraryMapper);
     }
 
@@ -85,8 +88,10 @@ class KnowledgeLibraryServiceTest {
         int removed = service.deleteLibrary("kb-1");
 
         assertThat(removed).isEqualTo(2);
-        verify(documentMapper).deleteById(1L);
-        verify(documentMapper).deleteById(2L);
+        // V2.17.2/A6：级联清理复用单文档删除语义（物理清 chunk/向量 + 软删文档 + 删 MinIO 对象），
+        // 不再直接 documentMapper.deleteById —— 改为验证 baseService.deleteDocument 逐个调用
+        org.mockito.Mockito.verify(knowledgeBaseService).deleteDocument(1L);
+        org.mockito.Mockito.verify(knowledgeBaseService).deleteDocument(2L);
         // 库本身软删（removeById(id) → BaseMapper.deleteById(Serializable)，@TableLogic 生成 UPDATE deleted=1）
         verify(libraryMapper).deleteById("kb-1");
     }

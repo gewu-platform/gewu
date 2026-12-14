@@ -39,6 +39,11 @@ private final LlmCallLogMapper lastCallMapper;
     private final com.gewu.client.LangChain4jConfig langChain4jConfig;
     private final UserSettingService userSettingService;
 
+    /** V2.17.2/A5：自身代理（@Lazy 避免循环依赖），用于同类内调用 @Transactional 方法 */
+    @org.springframework.context.annotation.Lazy
+    @org.springframework.beans.factory.annotation.Autowired
+    private ContextCompactService selfProxy;
+
     /** 默认配置（用户未设置时） */
     public static final boolean DEFAULT_AUTO_COMPACT = true;
     public static final int DEFAULT_THRESHOLD = 8000;
@@ -114,6 +119,25 @@ private final LlmCallLogMapper lastCallMapper;
             summary = summary.substring(0, 4000);
         }
 
+        // V2.17.2/A5：写阶段（摘要 + 压缩标记 + 时间线标记）拆入独立事务方法——
+        // 原先三条写库各自自动提交，中断时摘要与标记可能不一致（摘要已写、消息未标）。
+        // selfProxy = 自身代理（@Lazy 注入），规避同类自调用事务不生效
+        selfProxy.applyCompactWrites(sessionId, userId, summary, toCompact);
+        log.info("[T3] compact 完成：sessionId={}, compressed={}, kept={}, summaryLen={}",
+                sessionId, toCompact.size(), keepRecent, summary == null ? 0 : summary.length());
+        return summary;
+    }
+
+    /**
+     * V2.17.2/A5：压缩写阶段（摘要 + 逐条标记 + 时间线 marker）在同一事务内——
+     * 摘要与消息标记原子生效，中断回滚后不会出现「摘要已写但消息未标」的不一致。
+     * LLM 调用在前置方法内（不在事务中，不占连接池，与 mid-04 事务语义一致）。
+     *
+     * <p>实现注：Spring @Transactional 不支持同类自调用（self-invocation 不走代理），
+     * 因此通过 {@code selfProxy}（注入自身代理）调用，确保事务真正生效。</p>
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public void applyCompactWrites(String sessionId, Long userId, String summary, List<ChatMessage> toCompact) {
         // 1) 写摘要
         sessionMapper.update(null, new LambdaUpdateWrapper<ChatSession>()
                 .eq(ChatSession::getId, sessionId)
@@ -124,8 +148,6 @@ private final LlmCallLogMapper lastCallMapper;
                     .eq(ChatMessage::getId, m.getId())
                     .set(ChatMessage::getCompressed, 1));
         }
-        log.info("[T3] compact 完成：sessionId={}, compressed={}, kept={}, summaryLen={}",
-                sessionId, toCompact.size(), keepRecent, summary == null ? 0 : summary.length());
         // V2.8.0 R2/T2.3：压缩事件落时间线标记（role=system，构建上下文时被过滤，仅前端展示）
         try {
             com.gewu.module.chat.entity.ChatMessage marker = new com.gewu.module.chat.entity.ChatMessage();
@@ -139,7 +161,6 @@ private final LlmCallLogMapper lastCallMapper;
         } catch (Exception e) {
             log.warn("[T2.3] 压缩标记消息落库失败（不影响压缩本身）：{}", e.getMessage());
         }
-        return summary;
     }
 
     /**

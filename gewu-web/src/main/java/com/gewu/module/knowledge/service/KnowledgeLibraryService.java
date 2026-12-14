@@ -36,6 +36,8 @@ public class KnowledgeLibraryService extends ServiceImpl<KnowledgeLibraryMapper,
     public static final String EVALS_LIBRARY_ID = "evals";
 
     private final KnowledgeDocumentMapper documentMapper;
+    /** V2.17.2/A6：删库级联复用单文档删除语义（清 chunk/向量/MinIO 对象）；对方无反向依赖，无循环 */
+    private final KnowledgeBaseService knowledgeBaseService;
     /** V2.15.0 R2/T4.1：供应商行校验（llm_provider，embeddingProviderId 有效性校验） */
     private final com.gewu.module.setting.mapper.LlmProviderMapper providerMapper;
 
@@ -149,9 +151,10 @@ public class KnowledgeLibraryService extends ServiceImpl<KnowledgeLibraryMapper,
      * 只回 id/name/modelName/dimension/isActive，不含任何密钥信息。
      */
     public List<Map<String, Object>> listEmbeddingProviders() {
+        // V2.17.2/B7：仅返回激活供应商（停用项不应再被选为新库的向量模型）
         return providerMapper.selectList(new LambdaQueryWrapper<com.gewu.module.setting.entity.LlmProvider>()
                         .eq(com.gewu.module.setting.entity.LlmProvider::getProviderType, "embedding")
-                        .orderByDesc(com.gewu.module.setting.entity.LlmProvider::getIsActive)
+                        .eq(com.gewu.module.setting.entity.LlmProvider::getIsActive, true)
                         .orderByAsc(com.gewu.module.setting.entity.LlmProvider::getId))
                 .stream().map(p -> {
                     Map<String, Object> m = new HashMap<>();
@@ -201,8 +204,15 @@ public class KnowledgeLibraryService extends ServiceImpl<KnowledgeLibraryMapper,
         List<KnowledgeDocument> docs = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getKbId, id)
                 .eq(KnowledgeDocument::getDeleted, 0));
+        // V2.17.2/A6：级联软删补全——chunk/向量/MinIO 对象同步清理（原先只标文档 deleted=1，
+        // 残留 chunk 与向量占存储且库删后永远不可达）。复用单文档删除语义（物理清 chunk/向量 + 软删文档 + 删对象）。
         for (KnowledgeDocument doc : docs) {
-            documentMapper.deleteById(doc.getId());
+            try {
+                knowledgeBaseService.deleteDocument(doc.getId());
+            } catch (Exception e) {
+                // 单文档清理失败不阻断删库（可观测：日志留 key，人工可补删）
+                log.warn("[A6] 删库时文档清理失败（继续）：docId={}, err={}", doc.getId(), e.getMessage());
+            }
         }
         this.removeById(id);
         log.info("[V2.14.0] 知识库已级联软删: id={} name={} documents={}", id, lib.getName(), docs.size());

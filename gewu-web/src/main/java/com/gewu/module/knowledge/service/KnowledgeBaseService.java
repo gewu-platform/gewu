@@ -444,13 +444,26 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
         }
         List<KnowledgeSearchResult> allHits = new ArrayList<>();
         for (Integer dim : dimSet) {
+            int d = requireSafeDimension(dim);
             allHits.addAll(documentId != null
-                    ? vectorMapper.searchSimilarInDocument(queryVecLiteral, documentId, dim,
+                    ? vectorMapper.searchSimilarInDocument(queryVecLiteral, documentId, d,
                             modelIds, threshold, candidateLimit)
-                    : vectorMapper.searchSimilarInLibraries(queryVecLiteral, dimensionScope, dim,
+                    : vectorMapper.searchSimilarInLibraries(queryVecLiteral, dimensionScope, d,
                             modelIds, threshold, candidateLimit));
         }
         return allHits;
+    }
+
+    /**
+     * V2.17.2/B13：SQL ${dimension} 拼接（typmod 字面量不可参数化）的白名单收敛——
+     * 维度值必须为 pgvector 合法 typmod（1–16000，非空），任何越界值直接拒凑
+     * （防御纵深：dimSet 本源自 DB INT 列，此处约束写入路径/未来调用方不再退化）。
+     */
+    private static int requireSafeDimension(Integer dim) {
+        if (dim == null || dim < 1 || dim > 16000) {
+            throw new IllegalArgumentException("非法向量维度：" + dim);
+        }
+        return dim;
     }
 
     /**
@@ -504,8 +517,9 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                     dimSet.addAll(vectorMapper.selectDistinctDimensions(kbId));
                 }
                 for (Integer dim : dimSet) {
+                    int d = requireSafeDimension(dim);
                     List<KnowledgeSearchResult> hits = vectorMapper.searchSimilarInLibraries(
-                            queryVecLiteral, groupKbIds, dim, modelIds, threshold, candidateLimit);
+                            queryVecLiteral, groupKbIds, d, modelIds, threshold, candidateLimit);
                     allHits.addAll(hits);
                 }
             } catch (Exception e) {

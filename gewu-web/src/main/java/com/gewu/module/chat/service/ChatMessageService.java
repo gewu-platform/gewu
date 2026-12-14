@@ -3,6 +3,9 @@ package com.gewu.module.chat.service;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.gewu.module.chat.entity.ChatMessage;
 import com.gewu.module.chat.mapper.ChatMessageMapper;
+import com.gewu.infrastructure.storage.FileStorage;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,6 +23,9 @@ import java.util.List;
 public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessage> {
 
     private final ChatMessageMapper chatMessageMapper;
+    /** V2.17.2/A4：历史消息图片 key → 预签名 URL 二次签名 */
+    private final FileStorage fileStorage;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
      * 保存消息（通用方法）
@@ -79,7 +85,48 @@ public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessa
      * 根据会话 ID 获取消息列表
      */
     public List<ChatMessage> getMessagesBySessionId(String sessionId) {
-        return chatMessageMapper.selectBySessionId(sessionId);
+        List<ChatMessage> messages = chatMessageMapper.selectBySessionId(sessionId);
+        // V2.17.2/A4：历史消息的 imageUrls 存的是 object key（流式路径 toJsonArray(imageKeys)），
+        // 直接返回前端渲染 <img src=key> 会 403（MinIO key 非 URL）；读取时动态签名（7 天有效期）。
+        // 兼容历史行：已是 http(s) URL 的旧数据原样保留。
+        for (ChatMessage m : messages) {
+            m.setImageUrls(presignImageUrls(m.getImageUrls()));
+        }
+        return messages;
+    }
+
+    /**
+     * V2.17.2/A4：imageUrls JSON 数组内逐项预签名。
+     * 解析失败/非数组原样返回（不阻断消息历史）；单项签名失败降级保留原值。
+     */
+    @SuppressWarnings("unchecked")
+    private String presignImageUrls(String imageUrlsJson) {
+        if (imageUrlsJson == null || imageUrlsJson.isBlank()
+                || !imageUrlsJson.trim().startsWith("[")) {
+            return imageUrlsJson;
+        }
+        try {
+            List<String> items = objectMapper.readValue(imageUrlsJson, new TypeReference<List<String>>() {});
+            List<String> signed = new java.util.ArrayList<>(items.size());
+            boolean changed = false;
+            for (String item : items) {
+                if (item != null && !item.isBlank() && !item.startsWith("http://") && !item.startsWith("https://")) {
+                    try {
+                        signed.add(fileStorage.publicUrl(item));
+                        changed = true;
+                    } catch (Exception e) {
+                        log.warn("[A4] 图片签名失败（保留原值）：key={}, err={}", item, e.getMessage());
+                        signed.add(item);
+                    }
+                } else {
+                    signed.add(item);
+                }
+            }
+            return changed ? objectMapper.writeValueAsString(signed) : imageUrlsJson;
+        } catch (Exception e) {
+            log.warn("[A4] imageUrls 解析失败（原样返回）：err={}", e.getMessage());
+            return imageUrlsJson;
+        }
     }
 
     /**

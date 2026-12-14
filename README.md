@@ -14,7 +14,7 @@
 
 **Gewu（格物）** 是基于 **LangChain4j 1.11.7 + Spring Boot 3.2 + PostgreSQL/pgvector** 的企业级 AI Agent 全栈平台。覆盖对话（真流式 SSE）、RAG 知识库、Prompt 版本管理、LLM 监控与用量报表、Agent 工具编排（审批网关）、模型配置中心六大能力域，开箱即可作为企业 AI 中台底座或二开起点。
 
-> 后端 ~15.7k 行 Java（156 文件主源码 + 8 个测试类，Maven 四模块）| [前端](https://github.com/gewu-platform/gewu-web) ~11.1k 行 Vue | PG 16 表 | 93 REST 端点
+> 后端 ~23k 行 Java（253 文件主源码 + 62 测试类，Maven 四模块）| [前端](https://github.com/gewu-platform/gewu-web) ~14.7k 行 Vue | PG 25 表 | 120 REST 端点
 
 [English](README.en.md) · [API 参考](docs/API.md) · [工具扩展](docs/EXTEND-TOOL.md) · [架构总览](docs/ARCHITECTURE.md) · [部署指南](docs/DEPLOY.md)
 
@@ -48,7 +48,7 @@ gewu/                 gewu-web/
 │   ├── mcp             MCP 客户端与桥接
 │   ├── plugin          插件仓库
 │   └── prompt          模板管理
-└── database/gewu-init.sql  幂等建表（16 表）
+└── database/gewu-init.sql  幂等建表（25 表）
 ```
 
 细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -65,7 +65,7 @@ git clone https://github.com/gewu-platform/gewu-web.git
 **前置**：JDK 17、Node 18+、PostgreSQL 16（需 pgvector 扩展）、一个 OpenAI 兼容模型端点（如火山方舟 / DeepSeek / 通义）。
 
 ```bash
-# 1. 建库（幂等脚本，含全部 16 表 + 种子数据）
+# 1. 建库（幂等脚本，含全部 25 表 + 种子数据）
 psql -U postgres -d gewu -f database/gewu-init.sql
 
 # 2. 配置模型（环境变量方式，不改代码）

@@ -67,6 +67,8 @@ class LibraryEmbeddingModelResolutionTest {
         // 明文 key（isEncrypted=false 原样返回，测试免 GEWU_ENCRYPT_KEY 依赖）
         p.setApiKeyEnc("plain-test-key");
         p.setModelName("model-" + id);
+        // V2.17.2/B7：停用供应商视同失效——默认构造为激活态
+        p.setIsActive(true);
         return p;
     }
 

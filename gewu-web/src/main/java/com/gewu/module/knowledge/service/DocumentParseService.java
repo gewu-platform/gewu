@@ -52,6 +52,19 @@ public class DocumentParseService {
         return Math.max(chunkSize / 10, 50);
     }
 
+    /**
+     * V2.17.2/A2：解析阶段资源上限（防 zip 炸弹 / 超大文件打爆堆）。
+     * <p>上传入口已有 multipart 50MB 限制；但 PDF/DOCX 是压缩容器，
+     * 解压后内容可达原文件数十倍（zip bomb），此处按解压后内容再限一道：</p>
+     * <ul>
+     *   <li>PDF：页数 ≤ {@value #MAX_PDF_PAGES}（Loader 加载后检查，超限拒绝）</li>
+     *   <li>纯文本/MD：全量读内存前先限长（读入后检查，超限截断并告警）</li>
+     * </ul>
+     */
+    private static final int MAX_PDF_PAGES = 500;
+    private static final int MAX_TEXT_CHARS = 5_000_000; // 解压后纯文本 ≤ 5M 字符（约 10MB UTF-8）
+    private static final long MAX_STREAM_BYTES = 60L * 1024 * 1024; // 明文流读入硬上限 60MB
+
     public String extractText(Path filePath) throws IOException {
         return extractText(filePath.toString(), Files.newInputStream(filePath));
     }
@@ -131,6 +144,11 @@ public class DocumentParseService {
     private String extractFromPdf(InputStream is) throws IOException {
         byte[] pdfBytes = is.readAllBytes();
         try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
+            // V2.17.2/A2：页数上限（zip 炸弹防护——PDF 压缩容器解压后可放大于数十倍）
+            if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
+                throw new IllegalArgumentException("PDF 页数超限（" + doc.getNumberOfPages() + " > "
+                        + MAX_PDF_PAGES + "），拒绝解析");
+            }
             PDFTextStripper stripper = new PDFTextStripper();
             return stripper.getText(doc);
         }
@@ -141,13 +159,36 @@ public class DocumentParseService {
             StringBuilder sb = new StringBuilder();
             for (XWPFParagraph p : doc.getParagraphs()) {
                 sb.append(p.getText()).append("\n");
+                // V2.17.2/A2：DOCX 解压后文本上限（逐段累积检查，超限拒绝）
+                if (sb.length() > MAX_TEXT_CHARS) {
+                    throw new IllegalArgumentException("DOCX 解压后文本超限（> " + MAX_TEXT_CHARS
+                            + " 字符），拒绝解析");
+                }
             }
             return sb.toString();
         }
     }
 
     private String extractFromPlainText(InputStream is) throws IOException {
-        return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+        // V2.17.2/A2：明文流读入硬上限（配合 multipart 50MB，双保险防超长行/异常流）
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int n;
+        long total = 0;
+        while ((n = is.read(chunk)) != -1) {
+            total += n;
+            if (total > MAX_STREAM_BYTES) {
+                throw new IllegalArgumentException("文本文件超限（> " + MAX_STREAM_BYTES / 1024 / 1024
+                        + "MB），拒绝解析");
+            }
+            buf.write(chunk, 0, n);
+        }
+        String text = buf.toString(StandardCharsets.UTF_8);
+        if (text.length() > MAX_TEXT_CHARS) {
+            log.warn("[A2] 纯文本超长（{} 字符），截断至 {}", text.length(), MAX_TEXT_CHARS);
+            text = text.substring(0, MAX_TEXT_CHARS);
+        }
+        return text;
     }
 
     private String getFileExtension(String fileName) {
