@@ -1,4 +1,4 @@
--- V18: RBAC 基础三表（P1/arch-01 第一步：角色表起步，两级角色兼容现有名单制语义）
+-- V18: RBAC 基础两表（P1/arch-01 第一步：角色表起步，两级角色兼容现有名单制语义）
 -- 设计取舍（grilling 共识记录见 issue arch-01）：
 --   1. 角色落 DB 而非硬编码名单——为多角色扩展留数据结构，但本迁移仅种 ADMIN/USER 两级，
 --      授予逻辑（CustomUserDetailsService）行为零改变：AdminAccounts 名单命中 → ROLE_ADMIN，
