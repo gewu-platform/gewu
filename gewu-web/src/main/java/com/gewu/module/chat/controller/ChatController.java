@@ -88,6 +88,15 @@ public class ChatController {
         if (!StringUtils.hasText(request.getMessage())) {
             throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "消息内容不能为空");
         }
+        // V2.17.5/F-幂等：同步路径补齐 clientMsgId 去重（此前仅流式路径有——外部重放
+        // 双 POST 同消息在同步路同样会双写 user 消息）。语义与流式一致：窗口内同 ID 拒收、
+        // 未携带 ID 放行（向后兼容）、重复拒收不耗配额（在配额闸门前）
+        if (!streamProgressService.tryRegisterClientMsgId(request.getClientMsgId())) {
+            log.warn("clientMsgId 重复请求拒收（同步）：sessionId={}, clientMsgId={}, messageLength={}",
+                    request.getSessionId(), request.getClientMsgId(),
+                    request.getMessage() != null ? request.getMessage().length() : 0);
+            throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "重复的请求，请勿重复发送");
+        }
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);

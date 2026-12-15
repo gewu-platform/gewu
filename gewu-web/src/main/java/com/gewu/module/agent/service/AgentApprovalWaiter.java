@@ -48,6 +48,9 @@ public class AgentApprovalWaiter {
     /** 审批终结落库（checkpoint 叶子服务） */
     private final AgentExecutionService executionService;
 
+    /** V2.17.5/F-幂等：已终结审批凭证（幂等键）——approve/reject 重复调用不再重复落库/误报 */
+    private final java.util.Set<String> processedApprovals = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** V2.17.3 测试支援：可变超时/轮询参数（生产取常量默认，测试覆写后秒级验证；包级可见） */
     long approvalTimeoutMs = APPROVAL_TIMEOUT_MS;
     long pollIntervalMs = 200L;
@@ -156,8 +159,13 @@ public class AgentApprovalWaiter {
      * 审批通过：闸门置 APPROVED → 落库 → 唤醒挂起的流式循环原地执行（避免双重执行）。
      */
     public String approveAndExecute(String toolCallId) {
+        // V2.17.5/F-幂等：重复调用（网络重试/双击）不重复落库不误报——首决策生效
+        if (!processedApprovals.add(toolCallId)) {
+            return "已处理（重复调用忽略）";
+        }
         var result = gateway.approve(toolCallId);
         if (result.getStatus() != ToolApprovalGateway.ApprovalStatus.APPROVED) {
+            processedApprovals.remove(toolCallId);
             return "[审批失败] " + result.getMessage();
         }
         // V1.1.0 C2/T2.2：审批终结落库
@@ -170,6 +178,10 @@ public class AgentApprovalWaiter {
      * 审批拒绝：闸门置 REJECTED → 落库 → 唤醒挂起线程（返回 false 走未通过分支）。
      */
     public String rejectAndNotify(String toolCallId, String reason) {
+        // V2.17.5/F-幂等：同上；且拒绝/批准互斥——首个决策生效，后到决策不改写
+        if (!processedApprovals.add(toolCallId)) {
+            return "已处理（重复调用忽略）";
+        }
         var result = gateway.reject(toolCallId, reason);
         // V1.1.0 C2/T2.2：审批终结落库
         executionService.finalizeApproval(toolCallId, "rejected");
