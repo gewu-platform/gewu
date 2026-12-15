@@ -84,6 +84,8 @@ public class MemoryService {
         entry.setSessionId(blankToNull(sessionId));
         entry.setEmbedding(null);
         entry.setEmbeddingStatus("pending");
+        // V2.17.x/M-8：两档信任——manual（用户手写）受保护，auto（LLM 沉淀，未来启用）可演化
+        entry.setProtectedFlag("manual".equals(cleanSource) ? 1 : 0);
         entry.setEnabled(1);
         entry.setCreateTime(now);
         entry.setUpdateTime(now);
@@ -242,8 +244,13 @@ public class MemoryService {
         StringBuilder sb = new StringBuilder("【长期记忆】以下是该用户的历史记忆（事实/偏好/决策），相关时参考，不要虚构：\n");
         for (int i = 0; i < hits.size(); i++) {
             MemorySearchResult hit = hits.get(i);
-            String line = String.format("%d. [%s] %s%n", i + 1,
-                    hit.getCategory() != null ? hit.getCategory() : "fact", hit.getContent());
+            // V2.17.x/M-8：溯源标注——auto 沉淀的记忆带日期，让用户可察觉可疑记忆
+            String origin = "manual".equals(hit.getSource())
+                    ? "手动"
+                    : "自动沉淀 " + (hit.getCreateTime() != null
+                        ? hit.getCreateTime().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd")) : "");
+            String line = String.format("%d. [%s·%s] %s%n", i + 1,
+                    hit.getCategory() != null ? hit.getCategory() : "fact", origin, hit.getContent());
             if (sb.length() + line.length() > budget) {
                 int remain = budget - sb.length() - 1;
                 if (remain > 20) {
@@ -285,6 +292,26 @@ public class MemoryService {
         } catch (Exception e) {
             log.warn("[R4] 记忆 embedding 任务提交失败（不阻断）：id={}, err={}", entryId, e.getMessage());
             markFailedQuietly(entryId);
+        }
+    }
+
+    /**
+     * V2.17.x/M-8：auto 写入契约守卫——auto 沉淀流程是否可改写/删除指定条目。
+     * 防投毒核心：protected=1（用户手写）的条目对 auto 流程只读；
+     * 用户经 UI 手动修改/删除自己的条目不受此限（走既有本人维度方法）。
+     */
+    public boolean canAutoRewrite(Long userId, Long entryId) {
+        if (entryId == null) {
+            return false;
+        }
+        try {
+            MemoryEntry entry = mapper.selectById(entryId);
+            return entry != null
+                    && Integer.valueOf(1).equals(entry.getEnabled())
+                    && !Integer.valueOf(1).equals(entry.getProtectedFlag());
+        } catch (Exception e) {
+            log.warn("[M-8] 守卫查询失败（保守拒绝）：id={}, err={}", entryId, e.getMessage());
+            return false;
         }
     }
 

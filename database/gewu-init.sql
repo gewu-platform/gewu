@@ -731,6 +731,7 @@ CREATE TABLE IF NOT EXISTS memory_entry (
     dimension        INT            DEFAULT NULL,  -- 向量维度（检索按 query 维度过滤防混维比较）
     embedding_status VARCHAR(20)    NOT NULL DEFAULT 'pending',
     enabled          INT            NOT NULL DEFAULT 1,
+    protected        INT            NOT NULL DEFAULT 0,  -- V2.17.x/M-8：防投毒保护位（manual=1 受保护，auto 沉淀禁止改写/删除）
     create_time      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
     update_time      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP
 );
@@ -738,6 +739,7 @@ COMMENT ON TABLE memory_entry IS '长期记忆条目表（V2.11.0 R4）：事实
 COMMENT ON COLUMN memory_entry.category IS '记忆类别 - fact|preference|decision';
 COMMENT ON COLUMN memory_entry.source IS '来源 - manual|auto（auto 本批次预留）';
 COMMENT ON COLUMN memory_entry.embedding_status IS '向量状态 - pending|done|failed';
+COMMENT ON COLUMN memory_entry.protected IS '防投毒保护位（feat-03/M-8 两档信任）：1=manual 受保护，auto 沉淀禁止改写/删除'
 
 CREATE INDEX IF NOT EXISTS idx_memory_entry_user ON memory_entry(user_id);
 CREATE INDEX IF NOT EXISTS idx_memory_entry_user_enabled ON memory_entry(user_id, enabled);

@@ -50,6 +50,10 @@ public class MemoryEntry {
     /** 向量状态：pending|done|failed */
     private String embeddingStatus;
 
+    /** V2.17.x/M-8：防投毒保护位（列名 protected；manual=1 受保护，auto 沉淀流程禁止改写/删除） */
+    @com.baomidou.mybatisplus.annotation.TableField("protected")
+    private Integer protectedFlag;
+
     /** 是否参与检索与注入：1=启用 0=禁用 */
     private Integer enabled;
 

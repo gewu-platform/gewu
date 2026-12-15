@@ -14,10 +14,12 @@
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO memory_entry
             (user_id, agent_id, content, category, source, session_id, embedding, embedding_status,
-             enabled, create_time, update_time)
+             protected, enabled, create_time, update_time)
         VALUES
             (#{userId}, #{agentId}, #{content}, #{category}, #{source}, #{sessionId},
-             CAST(#{embedding} AS vector), #{embeddingStatus}, #{enabled},
+             CAST(#{embedding} AS vector), #{embeddingStatus},
+             COALESCE(#{protectedFlag}, CASE WHEN #{source} = 'manual' THEN 1 ELSE 0 END),
+             #{enabled},
              COALESCE(#{createTime}, CURRENT_TIMESTAMP), COALESCE(#{updateTime}, CURRENT_TIMESTAMP))
     </insert>
 
@@ -73,7 +75,10 @@
 
     <!-- V2.17.x/C8：维度切换/启动恢复——清空存量向量标 pending（仅 used by 重算巡检） -->
     <select id="selectPendingEntries" resultType="com.gewu.module.memory.entity.MemoryEntry">
-        SELECT * FROM memory_entry WHERE embedding_status = 'pending' AND enabled = 1
+        SELECT id, user_id, agent_id, content, category, source, session_id,
+               embedding, dimension, embedding_status,
+               protected AS protected_flag, enabled, create_time, update_time
+        FROM memory_entry WHERE embedding_status = 'pending' AND enabled = 1
     </select>
 
     <!-- 异步重算失败：标 failed（不删除条目、不阻断主流程） -->
