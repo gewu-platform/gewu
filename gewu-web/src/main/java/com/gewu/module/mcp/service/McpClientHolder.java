@@ -34,6 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class McpClientHolder {
 
     private final ToolRegistry toolRegistry;
+    /** V2.17.x/M-9：MCP server 健康熔断（失败 3 次禁用 5 分钟，半开探测恢复） */
+    final McpCircuitBreaker circuitBreaker = new McpCircuitBreaker();
     /** V2.2.0 A1：MCP 调用超时（毫秒）——纯 HTTP 直通的边界控制 */
     @org.springframework.beans.factory.annotation.Value("${gewu.mcp.call.timeout-ms:30000}")
     private long callTimeoutMs;
@@ -98,6 +100,7 @@ public class McpClientHolder {
                 bridged++;
             }
             clients.put(serverName, client);
+            circuitBreaker.recordSuccess(serverName); // V2.17.x/M-9：手动重连即重置熔断状态
             log.info("[MCP] 已连接并桥接：server={}, 桥接工具数={}/{}（白名单={}）",
                     serverName, bridged, tools.size(), limited ? allowList.toString() : "不限");
             return bridged;
@@ -145,6 +148,11 @@ public class McpClientHolder {
     /** 透传执行器：桥接名回映原始工具名后直通 executeTool */
     private ToolExecutor passthrough(String serverName, String rawTool) {
         return (ToolExecutionRequest request, Object memoryId) -> {
+            // V2.17.x/M-9：熔断检查——OPEN 期快速失败，模型收到明确熔断文案而非超时长等
+            if (!circuitBreaker.allowCall(serverName)) {
+                return "[MCP] server '" + serverName + "' 熔断中（连续失败达阈值），本次调用未发起。"
+                        + "冷却期后自动恢复，或在管理端重启该 server。";
+            }
             McpClient client = clients.get(serverName);
             if (client == null) {
                 return "[MCP] server 未连接：" + serverName;
@@ -159,6 +167,7 @@ public class McpClientHolder {
                         .arguments(request.arguments())
                         .build();
                 ToolExecutionResult result = client.executeTool(raw);
+                circuitBreaker.recordSuccess(serverName);
                 String text = result.resultText() == null ? "" : result.resultText();
                 boolean truncated = false;
                 if (maxResultChars > 0 && text.length() > maxResultChars) {
@@ -169,6 +178,7 @@ public class McpClientHolder {
                         serverName, rawTool, System.currentTimeMillis() - t0, text.length(), truncated);
                 return truncated ? text + "\n...[MCP 结果超长已截断，上限 " + maxResultChars + " 字符]" : text;
             } catch (Exception e) {
+                circuitBreaker.recordFailure(serverName);
                 Throwable root = e;
                 while (root.getCause() != null) {
                     root = root.getCause();
