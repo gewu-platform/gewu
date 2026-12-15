@@ -52,6 +52,21 @@ class MinioFileStorageTest {
     }
 
     @Test
+    void put_瞬态失败后重试成功_V2176重试策略接线() throws Exception {
+        when(client.bucketExists(any())).thenReturn(true);
+        // 第一次调用抛瞬态异常，第二次成功——RetryPolicy 重试路径（V2.17.6 接线验证）
+        when(client.putObject(any(PutObjectArgs.class)))
+                .thenThrow(new RuntimeException("connection reset"))
+                .thenReturn(null);
+        String key = "retry-file.txt";
+        try (InputStream in = new ByteArrayInputStream("data".getBytes(StandardCharsets.UTF_8))) {
+            String result = storage.put(key, in, 4, "text/plain");
+            assertThat(result).isEqualTo(key);
+        }
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(2)).putObject(any(PutObjectArgs.class));
+    }
+
+    @Test
     void put_失败包装为StorageException() throws Exception {
         when(client.bucketExists(any())).thenReturn(true);
         when(client.putObject(any(PutObjectArgs.class)))

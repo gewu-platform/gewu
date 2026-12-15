@@ -95,8 +95,35 @@ public class MinioFileStorage implements FileStorage {
             if (contentType != null && !contentType.isBlank()) {
                 b.contentType(contentType);
             }
+            // V2.17.6/F-重试：S3 瞬态故障（网络抖动/超时）统一退避重试；
+            // put 幂等（同 key 覆盖写）但 stream 需可重复读——仅对可重置流启用重试，
+            // 重置失败/4xx 业务错误为非重试态（IllegalArgumentException 立即失败）
+            if (stream.markSupported()) {
+                return com.gewu.common.RetryPolicy.execute(() -> {
+                    try {
+                        stream.reset();
+                    } catch (Exception resetEx) {
+                        throw new IllegalArgumentException("流不可重复读，放弃重试", resetEx);
+                    }
+                    try {
+                        client.putObject(b.build());
+                        return key;
+                    } catch (ErrorResponseException e) {
+                        String code = e.errorResponse() != null ? e.errorResponse().code() : "";
+                        if (code.startsWith("4")) {
+                            throw new IllegalArgumentException("不可重试的存储错误: " + code, e);
+                        }
+                        throw new StorageException("S3 瞬态错误: " + e.getMessage(), e);
+                    } catch (Exception e) {
+                        throw new StorageException("S3 瞬态错误: " + e.getMessage(), e);
+                    }
+                }, 3, 200, 2000,
+                        ex -> ex instanceof StorageException);
+            }
             client.putObject(b.build());
             return key;
+        } catch (IllegalArgumentException e) {
+            throw new StorageException("存储失败: " + key + " (" + e.getMessage() + ")", e);
         } catch (Exception e) {
             throw new StorageException("存储失败: " + key + " (" + e.getMessage() + ")", e);
         }
