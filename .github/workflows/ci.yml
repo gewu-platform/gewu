@@ -36,11 +36,30 @@ jobs:
           java-version: '17'
           cache: maven
 
+      # mvn-retry 包装：Maven Central 对 GH 共享出口 IP 偶发 429（run #174 实证），
+      # 重跑失败 job 即可恢复——脚本内自动重试（间隔递增）避免人工 rerun。
+      # 另清理本地缓存中被 429 打成 "absent" 缓存负记录的插件目录。
       - name: Build (skip tests)
-        run: mvn -B -q compile -DskipTests
+        run: |
+          ok=false
+          for i in 1 2 3; do
+            mvn -B -q compile -DskipTests && ok=true && break
+            echo "::warning::build attempt $i failed (likely Maven Central 429)"
+            rm -rf ~/.m2/repository/org/apache/maven/plugins/maven-jar-plugin
+            sleep $((i * 30))
+          done
+          $ok || exit 1
 
       - name: Package
-        run: mvn -B -q package -DskipTests
+        run: |
+          ok=false
+          for i in 1 2 3; do
+            mvn -B -q package -DskipTests && ok=true && break
+            echo "::warning::package attempt $i failed (likely Maven Central 429)"
+            rm -rf ~/.m2/repository/org/apache/maven/plugins/maven-jar-plugin
+            sleep $((i * 30))
+          done
+          $ok || exit 1
 
       # V2.17.3 新增：单元测试全量回归（V2.17.1~5 安全/可靠性修复的护栏——362+ 用例）
       - name: Unit tests (full regression)
