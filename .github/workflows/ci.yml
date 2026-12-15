@@ -1,15 +1,31 @@
-name: CI
+# V2.17.3 合并版：老 CI（评测门禁 + 依赖扫描 + 前端构建）+ 新增单元测试全量回归
+# 恢复记录：V2.17.3 第一批误将本文件覆盖为 16 行骨架（砍掉评测门禁/依赖扫描/前端构建），本版恢复全部旧能力并保留新增内容。
+
+name: ci
 
 on:
   push:
-    branches: [develop, main]
+    branches: [main, develop]
   pull_request:
-    branches: [develop, main]
+    branches: [main, develop]
 
 jobs:
   backend:
-    name: Backend tests (JDK 17)
+    name: Backend build & tests
     runs-on: ubuntu-latest
+    # V2.13.0 收尾 #1：检索评测门禁的 pgvector 服务（mob 级，与 steps 平级）
+    services:
+      gewu-evals-db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: gewu
+          POSTGRES_PASSWORD: gewu
+          POSTGRES_DB: gewu
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gewu" --health-interval 10s
+          --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -20,9 +36,28 @@ jobs:
           java-version: '17'
           cache: maven
 
-      # 首次跑需联网拉依赖（无 settings 定制）；后续可加本地缓存加速
-      - name: Build & test
-        run: mvn -B test
+      - name: Build (skip tests)
+        run: mvn -B -q compile -DskipTests
+
+      - name: Package
+        run: mvn -B -q package -DskipTests
+
+      # V2.17.3 新增：单元测试全量回归（V2.17.1~5 安全/可靠性修复的护栏——362+ 用例）
+      - name: Unit tests (full regression)
+        run: mvn -B test -Dsurefire.excludes='**/RetrievalEvalGateTest.java'
+
+      # V2.13.0 收尾 #1：检索评测门禁（bm25-only 层）——test-profile runner 直插语料；
+      # pgvector service 容器保证扩展确定性可用；无基线（首跑）不判失败；runner fail-closed
+      # CI 的 pgvector service 是空库；schema 真相源在 init.sql（Flyway baseline=1 只管 V2+ 增量）
+      # run 145 失败根因：空库无表 → 测试上下文启动即失败。先灌 25 张表 + vector 扩展。
+      - name: Init eval database schema
+        run: psql postgresql://gewu:gewu@127.0.0.1:5432/gewu -f database/gewu-init.sql
+
+      - name: Retrieval eval gate
+        run: |
+          GEWU_EVALS_ENABLED=true SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/gewu \
+            SPRING_DATASOURCE_USERNAME=gewu SPRING_DATASOURCE_PASSWORD=gewu \
+            mvn -B test -Dtest=RetrievalEvalGateTest -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: Surefire summary
         if: always()
@@ -30,11 +65,54 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
+      # 依赖漏洞扫描：报告型，不阻断（D5 决策口径：先看得见再收紧）
+      # continue-on-error 保证报告仍产出并上传；failOnCVSS 仅在报告内容里体现
+      - name: Dependency scan (OWASP dependency-check)
+        uses: dependency-check/Dependency-Check_Action@main
+        continue-on-error: true
+        with:
+          project: gewu-backend
+          path: '.'
+          format: 'HTML'
+          args: >-
+            --enableExperimental
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      - name: Upload dependency-check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: '**/dependency-check-report.*'
+
   frontend:
-    name: Frontend build (gewu-web, separate repo)
+    name: Frontend build
     runs-on: ubuntu-latest
     steps:
-      - name: Placeholder — frontend CI lives in gewu-platform/gewu-web
-        run: |
-          echo "gewu-web is a separate repository; its build gate should be added there."
-          echo "This placeholder documents the intended pairing (backend ci.yml ↔ frontend build gate)."
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/gewu-web
+          ref: ${{ github.ref_name }}
+          path: gewu-web
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          # 检出在子目录，setup-node 默认在工作区根找 lock 文件会直接失败
+          cache-dependency-path: gewu-web/package-lock.json
+
+      - name: Install
+        working-directory: gewu-web
+        run: npm ci
+
+      - name: Build
+        working-directory: gewu-web
+        run: npm run build
+
+      # V2.5.0 D5：前端依赖漏洞扫描（--audit-level=high，首版不阻断，仅报告）
+      - name: npm audit
+        working-directory: gewu-web
+        run: npm audit --audit-level=high || true
