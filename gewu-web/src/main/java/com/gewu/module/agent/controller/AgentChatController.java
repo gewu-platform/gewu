@@ -171,6 +171,21 @@ public class AgentChatController {
         chatSessionService.ensureAccessible(request.getSessionId(),
                 currentUserId, usageQuotaService.isCurrentUserAdmin());
 
+        // V2.17.x/M-7：steering——run 进行中则注入当前生成而非另起并发 run
+        if (agentService.steerRunning(request.getSessionId(), request.getMessage(), currentUserId)) {
+            SseEmitter steered = new SseEmitter(30_000L);
+            try {
+                steered.send(SseEmitter.event().data(com.gewu.module.agent.dto.AgentStreamResponse.thought(
+                        "[已注入当前生成] 你的消息已加入进行中的任务上下文，模型将在下一步看到它", 0)));
+                steered.send(SseEmitter.event().data(com.gewu.module.agent.dto.AgentStreamResponse.done(
+                        "已注入当前生成中，将在本轮回答后生效", 0, java.util.List.of(), null, 0, 0)));
+            } catch (Exception e) {
+                log.warn("[M-7] steering 确认发送失败：{}", e.getMessage());
+            }
+            steered.complete();
+            return steered;
+        }
+
         SseEmitter emitter = new SseEmitter(300_000L);
         reactor.core.Disposable disposable = agentService.chatStream(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), request.getAgentId(),

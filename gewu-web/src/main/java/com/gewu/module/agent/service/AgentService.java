@@ -545,6 +545,11 @@ public class AgentService implements SubAgentRunner {
 
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
+            // V2.17.x/M-7：标记 run 进行中（会话新消息改走 steering 通道而非并发新 run）
+            final boolean steeringSession = sessionId != null && !sessionId.isBlank();
+            if (steeringSession) {
+                steeringChannel.markInFlight(sessionId);
+            }
             // V2.13.2：RAG 证据 JSON 留档——本轮流式回答落库时随 assistant 消息写入，
             // 修复刷新后历史 API 无 evidence、右栏显示「暂无溯源数据」
             String evidenceJson = null;
@@ -780,6 +785,15 @@ public class AgentService implements SubAgentRunner {
                     if (sink.isCancelled()) {
                         return;
                     }
+                    // V2.17.x/M-7：迭代间隙 drain steering 通道——新消息作为 UserMessage 加入上下文，
+                    // 模型「边干边听」；注入的 steered 消息已在控制器侧落库（历史来自 DB），此处只补上下文
+                    if (steeringSession) {
+                        var steered = steeringChannel.drain(sessionId);
+                        for (var sm : steered) {
+                            messages.add(UserMessage.from("[用户中途补充] " + sm.content()));
+                            sink.next(AgentStreamResponse.thought("[用户中途补充] " + sm.content(), i + 1));
+                        }
+                    }
                     int iterNum = i + 1;
                     iteration.set(iterNum);
                     sink.next(AgentStreamResponse.iteration(iterNum));
@@ -966,6 +980,9 @@ public class AgentService implements SubAgentRunner {
                 sink.next(AgentStreamResponse.error("执行异常：" + e.getMessage()));
                 sink.complete();
             } finally {
+                if (steeringSession) {
+                    steeringChannel.markDone(sessionId);
+                }
                 lifecycleClosed.set(true);
                 if (lifecycleListener != null) {
                     try {
@@ -979,6 +996,33 @@ public class AgentService implements SubAgentRunner {
     }
 
     // ==================== 审批 ====================
+
+    /**
+     * V2.17.x/M-7：steering——会话 run 进行中时注入新消息（落库 + 通道），而非另起并发 run。
+     *
+     * @return true=已注入进行中 run（调用方返回注入确认而非新流）；false=无进行中 run（正常路径）
+     */
+    public boolean steerRunning(String sessionId, String message, Long userId) {
+        if (sessionId == null || sessionId.isBlank() || message == null || message.isBlank()) {
+            return false;
+        }
+        if (!steeringChannel.hasInFlight(sessionId)) {
+            return false;
+        }
+        // steered 消息同样先落库（下一轮交换历史来自 DB；注入只是让当前 run 也能看见）
+        try {
+            chatMessageService.saveMessage(sessionId, "user", message, "text", null,
+                    null, message.length() / 4, 0, null,
+                    UUID.randomUUID().toString(), userId);
+        } catch (Exception e) {
+            log.warn("[M-7] steered 消息落库失败（仍注入通道）：sessionId={}, err={}", sessionId, e.getMessage());
+        }
+        boolean steered = steeringChannel.steer(sessionId, message, userId);
+        if (steered) {
+            log.info("[M-7] steering 注入：sessionId={}, userId={}, len={}", sessionId, userId, message.length());
+        }
+        return steered;
+    }
 
     /**
      * 审批通过并执行工具
@@ -1307,6 +1351,9 @@ public class AgentService implements SubAgentRunner {
      */
     /** V2.16.0：标题升级编排（agent → chat 单向依赖无环；Consumer 解耦方案弃用，直接注入更直白） */
     private final com.gewu.module.chat.service.ConversationService conversationService;
+
+    /** V2.17.x/M-7：steering 注入通道（会话进行中 run 的新消息注入） */
+    private final com.gewu.module.agent.steering.SteeringChannel steeringChannel;
 
     private void persistAssistantExchange(String sessionId, Long userId, String model,
                                           String reply, int inputTokens, int outputTokens,

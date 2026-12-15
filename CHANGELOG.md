@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.17.7] - 2026-12-15
+
+### Added
+- **feat-03 中期项四件套（对标 OpenClaw/RuoYi/FastGPT）**：
+  - **M-8 记忆分层与溯源**：两档信任（manual=protected 防投毒 / auto 可演化），V22 迁移；auto 写入契约守卫 canAutoRewrite（protected 条目对 auto 流程只读，保守拒绝）；注入溯源标注（[preference·手动] / [preference·自动沉淀 MM-DD]）；三档 origin class + 信任权重挂触发条件
+  - **M-9 MCP 健康熔断**：三态断路器（连续失败 3 次 OPEN / 快速失败 5 分钟冷却 / HALF-OPEN 探测恢复）；passthrough 接线（熔断期明确文案，不再超时长等）；手动重连重置
+  - **M-10 上下文压缩增强**：toolCalls 轨迹入摘要 transcript（每消息 ≤3 次调用、输入 200 字、结果 400 字头尾保留）；prompt「关键工具结果」段强化
+  - **M-7 steering 注入**：SteeringChannel 会话级注入队列；Agent 循环迭代间隙 drain（[用户中途补充] UserMessage + thought 事件）；控制器接线（run 进行中新消息注入确认而非并发新 run）；steered 消息同样落库
+- ChatController 同步路径 clientMsgId 幂等补齐（V2.17.6 批）
+
+### Tests
+- 全量回归 422 全绿（417 + 5：SteeringChannelTest 5；M-8 6 / M-9 7 / M-10 3 随前批已计入）
+
 ## [v2.17.6] - 2026-12-15
 
 ### Security
