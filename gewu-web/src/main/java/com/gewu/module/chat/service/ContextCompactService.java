@@ -96,13 +96,19 @@ private final LlmCallLogMapper lastCallMapper;
             String content = m.getContent() == null ? "" : m.getContent();
             if (content.length() > 2000) content = content.substring(0, 2000) + "…";
             transcript.append(role).append(": ").append(content).append("\n");
+            // V2.17.x/M-10：工具输出感知——toolCalls 轨迹入 transcript（此前摘要完全看不到工具结果，
+            // 「关键工具结果」段只能靠运气截到正文里的零星片段）
+            String toolLine = compactToolTrace(m);
+            if (!toolLine.isEmpty()) {
+                transcript.append(toolLine);
+            }
         }
 
         String prompt = "请把以下对话内容压缩成一份结构化的上下文交接摘要（中文），严格按以下四段组织（用【】标题）：\n"
                 + "【任务目标】用户在这段对话中要完成什么\n"
                 + "【已做决策】已确定的关键结论与选择\n"
                 + "【未完事项】尚未完成的步骤与下一步\n"
-                + "【关键工具结果】工具调用的关键返回值（若有）\n"
+                + "【关键工具结果】工具调用的关键返回值与产出（对话已附工具调用轨迹，优先保留对后续有用的结果）\n"
                 + "若已有旧摘要，将新增对话合并进对应段落而不是简单拼接；全文控制在 500 字以内：\n\n"
                 + transcript;
 
@@ -126,6 +132,50 @@ private final LlmCallLogMapper lastCallMapper;
         log.info("[T3] compact 完成：sessionId={}, compressed={}, kept={}, summaryLen={}",
                 sessionId, toCompact.size(), keepRecent, summary == null ? 0 : summary.length());
         return summary;
+    }
+
+    /**
+     * V2.17.x/M-10：单条消息的工具轨迹压缩为摘要行（工具输出感知压缩）。
+     * toolCalls JSON：[{iteration, tool, input, result(写入时已截 500)}]；
+     * 每条消息最多取前 3 次调用、输入 200 字、结果 400 字（头部 300 + 尾部 80，工具输出尾部
+     * 常含最终状态/错误信息）。解析失败静默跳过（不阻断压缩主流程）。
+     */
+    private String compactToolTrace(ChatMessage m) {
+        String json = m.getToolCalls();
+        if (json == null || json.isBlank() || !json.trim().startsWith("[")) {
+            return "";
+        }
+        try {
+            List<java.util.Map<String, Object>> list = objectMapper.readValue(json,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, java.util.Map.class));
+            if (list.isEmpty()) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            int count = 0;
+            for (java.util.Map<String, Object> item : list) {
+                if (count >= 3) {
+                    sb.append("  （其余 ").append(list.size() - 3).append(" 次工具调用略）\n");
+                    break;
+                }
+                String inputStr = String.valueOf(item.get("input"));
+                if (inputStr.length() > 200) {
+                    inputStr = inputStr.substring(0, 200) + "…";
+                }
+                String resultStr = String.valueOf(item.get("result"));
+                if (resultStr.length() > 400) {
+                    resultStr = resultStr.substring(0, 300) + "…[省略]…"
+                            + resultStr.substring(resultStr.length() - 80);
+                }
+                sb.append("  工具[").append(item.get("tool")).append("] 输入:").append(inputStr)
+                  .append(" 结果:").append(resultStr).append("\n");
+                count++;
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            log.warn("[M-10] 工具轨迹解析失败（跳过）：{}", e.getMessage());
+            return "";
+        }
     }
 
     /**
