@@ -35,12 +35,6 @@ public class AgentApprovalWaiter {
     /** 审批等待期心跳间隔 15s（防代理断连） */
     private static final long APPROVAL_PING_INTERVAL_MS = 15 * 1000L;
 
-    /** 轮询粒度（仅看护线程心跳用）：过密空转 CPU，过疏影响响应体感 */
-    private static final long POLL_INTERVAL_MS = 200L;
-
-    /** 兜底超时宽限：future.get 的上限 = 看护线程超时 + 心跳间隔余量 */
-    private static final long PING_GRACE_MS = APPROVAL_PING_INTERVAL_MS * 2;
-
     /**
      * 审批闸门。由 new 创建而非 Spring Bean —— V2.1.0 的既有设计，
      * 因此风险分级来源必须在 {@link com.gewu.module.agent.service.AgentService#init()}
@@ -53,6 +47,10 @@ public class AgentApprovalWaiter {
 
     /** 审批终结落库（checkpoint 叶子服务） */
     private final AgentExecutionService executionService;
+
+    /** V2.17.3 测试支援：可变超时/轮询参数（生产取常量默认，测试覆写后秒级验证；包级可见） */
+    long approvalTimeoutMs = APPROVAL_TIMEOUT_MS;
+    long pollIntervalMs = 200L;
 
     public AgentApprovalWaiter(AgentExecutionService executionService) {
         this.executionService = executionService;
@@ -94,7 +92,7 @@ public class AgentApprovalWaiter {
         decisions.put(toolCallId, future);
         // 心跳 + 取消检测看护线程：daemon，超时/取消/断连时完成 future 主线程即醒
         Thread keeper = new Thread(() -> {
-            long deadline = System.currentTimeMillis() + APPROVAL_TIMEOUT_MS;
+            long deadline = System.currentTimeMillis() + approvalTimeoutMs;
             long nextPing = System.currentTimeMillis() + APPROVAL_PING_INTERVAL_MS;
             try {
                 while (!future.isDone()) {
@@ -111,7 +109,7 @@ public class AgentApprovalWaiter {
                         sink.next(AgentStreamResponse.ping());
                         nextPing = System.currentTimeMillis() + APPROVAL_PING_INTERVAL_MS;
                     }
-                    Thread.sleep(POLL_INTERVAL_MS);
+                    Thread.sleep(pollIntervalMs);
                 }
             } catch (InterruptedException ignored) {
                 // 看护线程被中断（主流程已结束），静默退出
@@ -121,7 +119,7 @@ public class AgentApprovalWaiter {
         keeper.start();
         try {
             // P1/mid-01：事件唤醒——阻塞至决策完成/超时/取消，不再 200ms 自旋占用线程
-            return future.get(APPROVAL_TIMEOUT_MS + PING_GRACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return future.get(approvalTimeoutMs + approvalTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
             // future 由看护线程负责超时完成；此处兜底（看护线程异常消失时仍能退出）
             future.complete(false);
@@ -182,5 +180,10 @@ public class AgentApprovalWaiter {
     /** 当前挂起中的审批项（管理端查看） */
     public Map<String, ToolApprovalGateway.ApprovalRequest> getPendingApprovals() {
         return gateway.getPendingApprovals();
+    }
+
+    /** V2.17.3 测试支援：暴露内部闸门（包级可见，仅供同包测试验证状态机） */
+    ToolApprovalGateway getGatewayForTest() {
+        return gateway;
     }
 }
