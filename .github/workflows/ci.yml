@@ -65,26 +65,21 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
-      # 依赖漏洞扫描：报告型，不阻断（D5 决策口径：先看得见再收紧）
-      # continue-on-error 保证报告仍产出并上传；failOnCVSS 仅在报告内容里体现
-      - name: Dependency scan (OWASP dependency-check)
-        uses: dependency-check/Dependency-Check_Action@main
+      # 依赖漏洞扫描：报告型，不阻断（D5 决策口径）。
+      # V2.17.5 后记：第三方 docker action（dependency-check/Dependency-Check_Action@main）在
+      # run #161 秒退无输出（continue-on-error 吞掉，artifact 空）——改用 maven 插件，日志留痕可排查。
+      # NVD 数据首跑下载较慢属正常；报告输出 target/dependency-check-report.html
+      - name: Dependency scan (OWASP dependency-check-maven)
+        run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
         continue-on-error: true
-        with:
-          project: gewu-backend
-          path: '.'
-          format: 'HTML'
-          args: >-
-            --enableExperimental
-        env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
       - name: Upload dependency-check report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dependency-check-report
-          path: '**/dependency-check-report.*'
+          path: '**/target/dependency-check-report.html'
+          if-no-files-found: warn
 
   frontend:
     name: Frontend build

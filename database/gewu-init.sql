@@ -104,10 +104,10 @@ COMMENT ON COLUMN sys_user.deleted IS '是否删除 - 0:未删除/1:已删除（
 CREATE INDEX IF NOT EXISTS idx_sys_user_status ON sys_user(status);
 CREATE INDEX IF NOT EXISTS idx_sys_user_deleted ON sys_user(deleted);
 
--- 默认管理员（密码: admin123，BCrypt 加密）
--- 注：hash 用 spring-security-crypto BCryptPasswordEncoder 生成并 matches 验证（2026-10-16）
+-- 默认管理员（密码: admin123 加密）
+-- 注：hash 用 spring-security-crypto BCryptPasswordEncoder 生成并 matches 验证（2026-12-15 重生成：原 hash 与文档密码不自洽）
 INSERT INTO sys_user (username, email, password, nickname, status, deleted)
-VALUES ('admin', 'admin@example.com', '$2a$10$jXc2.M.5YHUXnopDEJeM/eK6uJ1JUW1Gq1vhI5x4eVjcPKatUlpfq', '管理员', 1, 0)
+VALUES ('admin', 'admin@example.com', '$2a$10$i4hAJrAYLCXShHPqsk4lzOK9P0fCyjd4na2t.yrvPwIQ/obaJ5vFO', '管理员', 1, 0)
 ON CONFLICT (username) DO NOTHING;
 
 -- ==========================================
