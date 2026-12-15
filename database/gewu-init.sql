@@ -718,7 +718,7 @@ CREATE INDEX IF NOT EXISTS idx_wfrn_runtime ON workflow_runtime_node(runtime_id)
 -- 19. 长期记忆条目表 (memory_entry)（V2.11.0 R4，与迁移 V8 双轨同步）
 -- ==========================================
 -- category: fact|preference|decision；source: auto|manual（auto=会话结束 LLM 抽取，本批次预留）
--- embedding: vector(2048) 可为 NULL（pending/failed）；embedding_status: pending|done|failed
+-- embedding: 无 typmod vector（V2.17.x/C8 维度自由）可为 NULL（pending/failed）；dimension=产出向量维度
 CREATE TABLE IF NOT EXISTS memory_entry (
     id               BIGSERIAL      PRIMARY KEY,
     user_id          BIGINT         NOT NULL,
@@ -727,7 +727,8 @@ CREATE TABLE IF NOT EXISTS memory_entry (
     category         VARCHAR(20)    NOT NULL DEFAULT 'fact',
     source           VARCHAR(20)    NOT NULL DEFAULT 'manual',
     session_id       VARCHAR(64)    DEFAULT NULL,
-    embedding        vector(2048)   DEFAULT NULL,
+    embedding        vector         DEFAULT NULL,  -- V2.17.x/C8：无 typmod 维度自由（完整拆表挂触发条件）
+    dimension        INT            DEFAULT NULL,  -- 向量维度（检索按 query 维度过滤防混维比较）
     embedding_status VARCHAR(20)    NOT NULL DEFAULT 'pending',
     enabled          INT            NOT NULL DEFAULT 1,
     create_time      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,

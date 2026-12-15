@@ -165,8 +165,9 @@ public class MemoryService {
         List<MemorySearchResult> vectorHits = List.of();
         try {
             float[] vector = modelProviderService.getEmbeddingModel().embed(query).content().vector();
+            // V2.17.x/C8：query 维度过滤——无 typmod 列允许多维度混存，混维 <=> 比较会直接报错
             vectorHits = mapper.searchSimilarInMemory(toVectorLiteral(vector), userId,
-                    blankToNull(agentId), similarityThreshold, candidateLimit);
+                    blankToNull(agentId), similarityThreshold, candidateLimit, vector.length);
         } catch (Exception e) {
             log.warn("[R4] 记忆向量路降级（query='{}'）：{}", query, e.getMessage());
         }
@@ -274,7 +275,8 @@ public class MemoryService {
                     }
                     float[] vector = modelProviderService.getEmbeddingModel()
                             .embed(entry.getContent()).content().vector();
-                    mapper.updateEmbedding(entryId, toVectorLiteral(vector));
+                    // V2.17.x/C8：写入时钉死维度（检索按 query 维度过滤，防混维比较）
+                    mapper.updateEmbedding(entryId, toVectorLiteral(vector), vector.length);
                 } catch (Exception e) {
                     log.warn("[R4] 记忆 embedding 重算失败（标 failed）：id={}, err={}", entryId, e.getMessage());
                     markFailedQuietly(entryId);
@@ -283,6 +285,35 @@ public class MemoryService {
         } catch (Exception e) {
             log.warn("[R4] 记忆 embedding 任务提交失败（不阻断）：id={}, err={}", entryId, e.getMessage());
             markFailedQuietly(entryId);
+        }
+    }
+
+    /**
+     * V2.17.x/C8：启动恢复——应用就绪后提交 pending 条目重算（迁移清空向量/历史失败遗留）。
+     * 单次提交后不阻塞；嵌入服务故障时各自标 failed，不影响启动。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void recalcPendingOnStartup() {
+        recalcPendingEntries();
+    }
+
+    /**
+     * V2.17.x/C8：pending 条目批量重算（启动恢复 ApplicationReadyEvent + 手动触发点共用）。
+     * 覆盖两源：V21 迁移清空的存量向量（维度切换语义）+ 历史上重算失败/服务中断遗留的 pending。
+     */
+    public int recalcPendingEntries() {
+        try {
+            var entries = mapper.selectPendingEntries();
+            for (var e : entries) {
+                submitEmbeddingRecalc(e.getId());
+            }
+            if (!entries.isEmpty()) {
+                log.info("[C8] pending 记忆条目已提交重算：{} 条", entries.size());
+            }
+            return entries.size();
+        } catch (Exception e) {
+            log.warn("[C8] pending 重算巡检失败（不影响主流程）：{}", e.getMessage());
+            return 0;
         }
     }
 

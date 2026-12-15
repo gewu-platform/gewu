@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 /**
  * V2.11.0 R4 T4.1：长期记忆条目（跨会话记忆）
  *
- * <p>对应表 memory_entry（PostgreSQL，embedding 为 pgvector vector(2048)）。
+ * <p>对应表 memory_entry（PostgreSQL，embedding 为 pgvector 无 typmod vector——V2.17.x/C8
+ * 维度自由：列不再焊死 2048，配合 dimension 列过滤防混维比较；完整拆表挂触发条件见 ROADMAP）。
  * embedding 在实体中为 pgvector 文本形式，可空（pending/failed 中间态）；
  * 所有写向量操作走 MemoryEntryMapper 的自定义 SQL 显式 CAST(... AS vector)，
  * 禁止经 BaseMapper 以 varchar 写入。</p>
@@ -42,6 +43,9 @@ public class MemoryEntry {
 
     /** 向量文本（pgvector 字面量），可为 null */
     private String embedding;
+
+    /** V2.17.x/C8：向量维度（产出该向量的 embedding 模型维度；检索按 query 维度过滤防混维比较） */
+    private Integer dimension;
 
     /** 向量状态：pending|done|failed */
     private String embeddingStatus;

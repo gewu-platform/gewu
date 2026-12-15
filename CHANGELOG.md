@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.17.6] - 2026-12-15
+
+### Security
+- **越权矩阵第一批**（low-02 第二批 #4）：`LlmMonitorControllerAuthzTest` 5 用例（sec-07：ADMIN/普通用户/匿名三态 + /logs userId 强制改写 captor 验证）+ `ChatSessionControllerAuthzTest` 5 用例（sec-01+mid-06：owner/ADMIN/他人 403/未登录 401/不触达下游验证）；standalone MockMvc 路线（无 Testcontainers 依赖）
+- **审批网关状态机回归** 6 用例：决策到达唤醒（approve/reject）+ 凭证清理、SSE 取消、超时（实例字段覆写 600ms，生产 3 分钟常量不动）、未知凭证 noop、rejectAndNotify 全链路
+- **幂等键扩展**：同步路径 `/api/chat/message` 补齐 clientMsgId 去重（此前仅流式路径有，外部重放会双写 user 消息）；审批 approve/reject 幂等键（processedApprovals，重复调用不重复落库、批准/拒绝互斥首决策生效）
+- **统一重试策略** `RetryPolicy`（指数退避 + full jitter + retryOn 瞬态判定；收敛散落重试实现）
+
+### Fixed
+- **C8 轻量版（记忆向量维度自由）**：`memory_entry.embedding` `vector(2048)` → 无 typmod `vector` + `dimension` 列（V21 迁移清存量向量标 pending）；检索按 query 维度过滤防混维 <=> 报错；启动恢复提交 pending 重算；完整拆表挂触发条件（见 ROADMAP 决策记录）
+- **前端停止生成**：流式 fetch AbortController（api/chat.js signal 透传、store stopGeneration、ChatView 停止按钮、i18n 中英）；与后端 disposable.dispose() 配套（断开即停模型调用计费）
+- **依赖安全**：前端 npm audit 15 项清零（vue-i18n 11.5.0 / vite 8.4.3 / plugin-vue 6.1.1 / axios 1.22.0 等；干净 npm ci + build 验证）
+- **CI**：恢复被覆盖的成熟 ci.yml（评测门禁 + 依赖扫描 + 前端构建）并合并全量单测步；dependency-check 改 maven 插件（报告产出，0 漏洞）；admin 种子密码自洽修复（注释+hash 配对）
+
+### Tests
+- 全量回归 409 全绿（common 12 / web 389 / security 8；2 既有 skipped）
+
 ## [v2.17.5] - 2026-12-14
 
 ### Added

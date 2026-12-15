@@ -74,7 +74,7 @@ class MemoryServiceTest {
     void 双路召回经rrf融合并去重() {
         embedVector(0.1f, 0.2f);
         // 向量路 [2,3]；关键词路 [1,2]：2 双路命中应排第一
-        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt()))
+        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt(), anyInt()))
                 .thenReturn(List.of(hit(2L, "记忆2"), hit(3L, "记忆3")));
         when(mapper.searchByKeyword(eq(7L), isNull(), anyList(), anyInt()))
                 .thenReturn(List.of(hit(1L, "记忆1"), hit(2L, "记忆2")));
@@ -82,7 +82,7 @@ class MemoryServiceTest {
         List<MemorySearchResult> results = service.search(7L, "项目偏好", 5);
 
         assertThat(results).extracting(MemorySearchResult::getId).containsExactly(2L, 1L, 3L);
-        verify(mapper).searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt());
+        verify(mapper).searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt(), anyInt());
         verify(mapper).searchByKeyword(eq(7L), isNull(), anyList(), anyInt());
     }
 
@@ -95,13 +95,13 @@ class MemoryServiceTest {
         List<MemorySearchResult> results = service.search(7L, "我的偏好", 5);
 
         assertThat(results).extracting(MemorySearchResult::getId).containsExactly(5L);
-        verify(mapper, never()).searchSimilarInMemory(anyString(), anyLong(), isNull(), anyDouble(), anyInt());
+        verify(mapper, never()).searchSimilarInMemory(anyString(), anyLong(), isNull(), anyDouble(), anyInt(), anyInt());
     }
 
     @Test
     void 关键词路异常时向量路仍返回结果() {
         embedVector(0.1f, 0.2f);
-        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt()))
+        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt(), anyInt()))
                 .thenReturn(List.of(hit(9L, "向量命中")));
         when(mapper.searchByKeyword(eq(7L), isNull(), anyList(), anyInt()))
                 .thenThrow(new RuntimeException("relation does not exist"));
@@ -133,11 +133,11 @@ class MemoryServiceTest {
         assertThat(captor.getValue().getEmbeddingStatus()).isEqualTo("pending");
         assertThat(captor.getValue().getEnabled()).isEqualTo(1);
         assertThat(captor.getValue().getSource()).isEqualTo("manual");
-        verify(mapper).updateEmbedding(42L, "[0.1,0.2]");
+        verify(mapper).updateEmbedding(42L, "[0.1,0.2]", 2);
 
         when(mapper.updateContent(42L, 7L, "我偏好浅色主题", "preference")).thenReturn(1);
         assertThat(service.updateContent(7L, 42L, "我偏好浅色主题", "preference")).isTrue();
-        verify(mapper, times(2)).updateEmbedding(42L, "[0.1,0.2]");
+        verify(mapper, times(2)).updateEmbedding(42L, "[0.1,0.2]", 2);
 
         when(mapper.updateEnabled(42L, 7L, 0)).thenReturn(1);
         assertThat(service.updateEnabled(7L, 42L, false)).isTrue();
@@ -168,7 +168,7 @@ class MemoryServiceTest {
 
         assertThat(created.getId()).isEqualTo(43L);
         verify(mapper).markEmbeddingFailed(43L);
-        verify(mapper, never()).updateEmbedding(eq(43L), anyString());
+        verify(mapper, never()).updateEmbedding(eq(43L), anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -183,7 +183,7 @@ class MemoryServiceTest {
         for (long i = 1; i <= 5; i++) {
             hits.add(hit(i, longContent.toString()));
         }
-        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt())).thenReturn(hits);
+        when(mapper.searchSimilarInMemory(anyString(), eq(7L), isNull(), anyDouble(), anyInt(), anyInt())).thenReturn(hits);
         when(mapper.searchByKeyword(eq(7L), isNull(), anyList(), anyInt())).thenReturn(List.of());
 
         String context = service.buildInjectionContext(7L, "我的偏好", null, 5, 800);
@@ -193,6 +193,6 @@ class MemoryServiceTest {
 
         when(mapper.countEnabled(8L)).thenReturn(0L);
         assertThat(service.buildInjectionContext(8L, "我的偏好", null, 5, 800)).isNull();
-        verify(mapper, times(1)).searchSimilarInMemory(anyString(), anyLong(), isNull(), anyDouble(), anyInt());
+        verify(mapper, times(1)).searchSimilarInMemory(anyString(), anyLong(), isNull(), anyDouble(), anyInt(), anyInt());
     }
 }

@@ -23,14 +23,16 @@ public interface MemoryEntryMapper extends BaseMapper<MemoryEntry> {
     int insertEntry(MemoryEntry entry);
 
     /**
-     * 向量路：pgvector 余弦相似度 Top-K（仅 done 且 enabled 的条目）。
+     * 向量路：pgvector 余弦相似度 Top-K（仅 done 且 enabled 且维度匹配的条目）。
      * agentId=null 时只召回用户全局记忆；非 null 时全局记忆 + 该 Agent 的记忆。
+     * V2.17.x/C8：queryDim = query 向量维度，防混维 <=> 比较报错。
      */
     List<MemorySearchResult> searchSimilarInMemory(@Param("queryVec") String queryVec,
                                                    @Param("userId") Long userId,
                                                    @Param("agentId") String agentId,
                                                    @Param("threshold") double threshold,
-                                                   @Param("topK") int topK);
+                                                   @Param("topK") int topK,
+                                                   @Param("queryDim") int queryDim);
 
     /**
      * 关键词路：jieba 分词后逐词 content ILIKE（OR 命中），返回命中词数 hit_count；
@@ -45,8 +47,12 @@ public interface MemoryEntryMapper extends BaseMapper<MemoryEntry> {
     /** 是否存在启用记忆（决定会话开始是否值得调用嵌入服务） */
     long countEnabled(@Param("userId") Long userId);
 
-    /** 异步重算成功：写向量 + 标 done */
-    int updateEmbedding(@Param("id") Long id, @Param("embedding") String embedding);
+    /** 异步重算成功：写向量 + 维度 + 标 done（V2.17.x/C8：dimension 随写入模型钉死） */
+    int updateEmbedding(@Param("id") Long id, @Param("embedding") String embedding,
+                        @Param("dimension") Integer dimension);
+
+    /** V2.17.x/C8：pending 条目清单（启动恢复/维度切换重算巡检用） */
+    List<MemoryEntry> selectPendingEntries();
 
     /** 异步重算失败：标 failed（不删除条目、不阻断主流程） */
     int markEmbeddingFailed(@Param("id") Long id);

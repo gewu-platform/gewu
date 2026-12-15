@@ -25,11 +25,13 @@
       向量路：pgvector 余弦相似度 Top-K（仅 done 且 enabled 的条目）。
       agentId=null 时只召回用户全局记忆；非 null 时全局记忆 + 该 Agent 的记忆。
     -->
+    <!-- V2.17.x/C8：向量路按 query 维度过滤（无 typmod 列允许多维度混存，混维 <=> 比较会直接报错） -->
     <select id="searchSimilarInMemory" resultType="com.gewu.module.memory.dto.MemorySearchResult">
         SELECT id, user_id, agent_id, content, category, source, session_id, create_time, update_time,
                1 - (embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
         FROM memory_entry
         WHERE user_id = #{userId} AND enabled = 1 AND embedding_status = 'done'
+          AND dimension = #{queryDim}
         <if test="agentId == null"> AND agent_id IS NULL </if>
         <if test="agentId != null"> AND (agent_id IS NULL OR agent_id = #{agentId}) </if>
         AND (1 - (embedding &lt;=&gt; CAST(#{queryVec} AS vector))) &gt;= #{threshold}
@@ -61,12 +63,18 @@
         SELECT COUNT(*) FROM memory_entry WHERE user_id = #{userId} AND enabled = 1
     </select>
 
-    <!-- 异步重算成功：写向量 + 标 done -->
+    <!-- 异步重算成功：写向量 + 维度 + 标 done -->
     <update id="updateEmbedding">
         UPDATE memory_entry SET embedding = CAST(#{embedding} AS vector),
+               dimension = #{dimension},
                embedding_status = 'done', update_time = CURRENT_TIMESTAMP
         WHERE id = #{id}
     </update>
+
+    <!-- V2.17.x/C8：维度切换/启动恢复——清空存量向量标 pending（仅 used by 重算巡检） -->
+    <select id="selectPendingEntries" resultType="com.gewu.module.memory.entity.MemoryEntry">
+        SELECT * FROM memory_entry WHERE embedding_status = 'pending' AND enabled = 1
+    </select>
 
     <!-- 异步重算失败：标 failed（不删除条目、不阻断主流程） -->
     <update id="markEmbeddingFailed">
