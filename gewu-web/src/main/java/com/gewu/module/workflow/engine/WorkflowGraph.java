@@ -108,8 +108,9 @@ public class WorkflowGraph {
     /**
      * 条件求值：模板渲染后支持 {@code ==} / {@code !=} 字符串比较，
      * 右侧可带单/双引号；其余形式视为 false（不静默放行）。
+     * V2.20.0/F-2.4：提升为 public——ifElse 节点复用同一条件语义，避免两套求值器漂移。
      */
-    static boolean evalCondition(String condition, WorkflowContext ctx) {
+    public static boolean evalCondition(String condition, WorkflowContext ctx) {
         String rendered = ctx.render(condition).trim();
         int idx = rendered.indexOf("==");
         if (idx > 0) {
