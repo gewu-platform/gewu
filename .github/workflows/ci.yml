@@ -53,11 +53,15 @@ jobs:
       - name: Package
         run: |
           ok=false
-          for i in 1 2 3; do
+          for i in 1 2 3 4; do
             mvn -B -q package -DskipTests && ok=true && break
             echo "::warning::package attempt $i failed (likely Maven Central 429)"
+            # run #186 后记：被 429 打成 absent 负缓存的不止 jar-plugin——
+            # 清扫所有 plugins 目录下的 .lastUpdated/_remote.repositories 残留 + 常见被污染插件目录
+            find ~/.m2/repository/org/apache/maven/plugins -name "*.lastUpdated" -delete 2>/dev/null || true
+            find ~/.m2/repository/org/apache/maven/plugins -name "_remote.repositories" -delete 2>/dev/null || true
             rm -rf ~/.m2/repository/org/apache/maven/plugins/maven-jar-plugin
-            sleep $((i * 30))
+            sleep $((i * 45))
           done
           $ok || exit 1
 
