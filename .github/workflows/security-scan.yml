@@ -1,0 +1,48 @@
+name: security-scan
+
+# NVD 数据初始化/续建专用（独立于推送门禁）：
+# 每夜带 key 重拉 NVD（在 50 req/30s 内；失败不落库是插件行为，逐夜重试逼近全量），
+# 全量成功一次后写入 actions/cache，推送 run 的扫描步骤（cache-hit 条件）即为增量秒过。
+on:
+  schedule:
+    - cron: '30 18 * * *'   # UTC 18:30 = 北京 02:30
+  workflow_dispatch: {}
+
+jobs:
+  nvd-build:
+    name: NVD database build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Cache dependency-check NVD data
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: odc-nvd-data
+          restore-keys: odc-nvd-data-
+
+      - name: Build NVD database
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          ok=false
+          for i in 1 2 3; do
+            mvn -B -q org.owasp:dependency-check-maven:check -DskipTests \
+              -Ddependency-check.nvdApiKey="$NVD_API_KEY" \
+              -Ddependency-check.failOnError=false && ok=true && break
+            echo "::warning::attempt $i failed (NVD 429 mid-pull), retry later"
+            sleep $((i * 120))
+          done
+          $ok || exit 1   # 失败则本夜不更新缓存；明夜重试
+
+      - name: Report result
+        if: always()
+        run: echo NVD database build finished (see steps above)

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.21.1] - 2026-12-16
+
+### Fixed
+- **dependency-scan 基础设施链闭环（#188/#189 后记）**：NVD 全量拉取在 GH 共享出口上无法一次完成（匿名/带 key 均中途 429；插件页级无重试且失败不落库，actions/cache 断点续传不成立）。终态处置：推送 run 的扫描仅在 NVD 全量缓存就绪（cache-hit）后执行，未就绪跳过并提示；**新增独立 `security-scan.yml` nightly 工作流**逐夜重试建库（cron 02:30 北京），成功一次后推送 run 增量扫秒过、不再 429
+- NVD_API_KEY（secret）保持注入；CVSS≥9 阻断语义不变
+
 ## [v2.21.0] - 2026-12-16
 
 ### Added
