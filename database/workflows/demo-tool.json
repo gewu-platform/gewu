@@ -1,0 +1,18 @@
+{
+  "id": "demo-tool",
+  "name": "工具节点示例（计算器 + LLM 摘要）",
+  "nodes": [
+    { "id": "start", "type": "start" },
+    { "id": "calc", "type": "tool", "outputKey": "calcResult",
+      "config": { "toolName": "calculator",
+                  "args": { "arg0": "{{query}}" } } },
+    { "id": "summarize", "type": "llm", "outputKey": "answer",
+      "config": { "prompt": "计算结果如下：{{calcResult}}\n\n请用一句话向用户解释这个结果。原始问题：{{query}}" } },
+    { "id": "end", "type": "end" }
+  ],
+  "edges": [
+    { "source": "start", "target": "calc" },
+    { "source": "calc", "target": "summarize" },
+    { "source": "summarize", "target": "end" }
+  ]
+}
