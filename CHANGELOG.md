@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.21.0] - 2026-12-16
+
+### Added
+- **沙箱适配器补齐（C1.1）**：`TimeZoneSandboxAdapter`（父进程算时间+常量注入，与 datetime 同策略）、`SearchSandboxAdapter`（EXTERNAL 外呼不代打，直执行结果常量注入保持同源同果）——Runner 注册表达 4 个 adapter，新增零改核心类
+- **审计查询界面（C2.3）**：SettingsView 新增审计日志区块（actor/action/targetType 筛选 + 结果表格），后端 `GET /api/settings/audit-logs`（ADMIN）已有，i18n zh/en 全量
+
+### Changed
+- **审计覆盖（C2.2）**：逐类核验六类 20 调用点全在；补真实缺口——用户密码变更新增 `user.password_change` 审计（detail 无密码值）；新增 AuditServiceC22Test 7 用例锚定掩码/旁路失败/截断语义
+- **依赖扫描收紧（D5 兑现）**：CI dependency-check 从报告型改为 **CVSS≥9 阻断**（`failBuildOnCVSS=9`），报告 artifact 保留
+- 不做记录：C1.2 通用 JS / C1.4 HTTP 适配器挂触发条件（MCP+Java SPI 已有补偿机制）；C3 容器级沙箱待 Docker 修复后评估
+- 测试：全量回归 472 全绿（465 + 7 新用例）；前端构建通过
+
 ## [v2.20.0] - 2026-12-16
 
 ### Added

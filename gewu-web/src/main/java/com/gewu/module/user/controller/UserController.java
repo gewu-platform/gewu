@@ -29,6 +29,8 @@ public class UserController {
     private final PasswordEncoder passwordEncoder;
     /** P0/sec-09：改密后失效全部 token */
     private final com.gewu.module.auth.service.SysTokenService sysTokenService;
+    /** V2.21.0/C2.2：密码变更审计 */
+    private final com.gewu.module.audit.service.AuditService auditService;
 
     /**
      * 获取当前用户信息
@@ -100,6 +102,10 @@ public class UserController {
 
         // P0/sec-09：全端下线——已泄露的旧 token 改密后立即失效
         sysTokenService.invalidateAllByUserId(user.getId());
+
+        // V2.21.0/C2.2：密码变更补审计（敏感凭证变更留痕；detail 不含任何密码值）
+        auditService.record("user.password_change", "sys_user", String.valueOf(user.getId()),
+                java.util.Map.of("username", username, "tokensInvalidated", "all"), true);
 
         log.info("用户密码更改成功(全部 token 已失效): {}", username);
         return R.success("密码更改成功，所有设备已退出登录，请重新登录", null);

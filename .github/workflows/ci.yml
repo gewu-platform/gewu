@@ -84,13 +84,14 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
-      # 依赖漏洞扫描：报告型，不阻断（D5 决策口径）。
+      # 依赖漏洞扫描：V2.21.0 起收紧为 CVSS≥9 阻断（D5 后半句兑现；此前为报告型不阻断）。
       # V2.17.5 后记：第三方 docker action（dependency-check/Dependency-Check_Action@main）在
       # run #161 秒退无输出（continue-on-error 吞掉，artifact 空）——改用 maven 插件，日志留痕可排查。
       # NVD 数据首跑下载较慢属正常；报告输出 target/dependency-check-report.html
       - name: Dependency scan (OWASP dependency-check-maven)
         run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
-        continue-on-error: true
+          -Ddependencycheck.failBuildOnCVSS=9
+        continue-on-error: false
 
       - name: Upload dependency-check report
         if: always()
