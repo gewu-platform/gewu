@@ -59,7 +59,8 @@ class AgentServicePolicyGuardTest {
                 mock(SkillLibraryService.class),
                 mock(com.gewu.infrastructure.pii.PiiRedactionService.class),
                 mock(com.gewu.module.chat.service.ConversationService.class),
-                new com.gewu.module.agent.steering.SteeringChannel());
+                new com.gewu.module.agent.steering.SteeringChannel(),
+                mock(com.gewu.module.knowledge.service.QueryExpansionService.class));
         executeWithDispatch = AgentService.class.getDeclaredMethod(
                 "executeWithDispatch", ToolExecutionRequest.class, String.class, String.class, Long.class);
         executeWithDispatch.setAccessible(true);

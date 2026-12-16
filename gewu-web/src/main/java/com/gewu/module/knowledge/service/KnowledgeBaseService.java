@@ -43,6 +43,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, KnowledgeDocument> {
 
+    /** V2.18.0/F-1.2：按 chunkId 取原文片段（引用回查） */
+    public DocumentChunk getChunk(Long chunkId) {
+        return chunkId == null ? null : chunkMapper.selectById(chunkId);
+    }
+
+    /** V2.18.0/F-1.2：按文档 id 取文档行（引用回查取文档名；软删文档仍可读，引用是历史事实） */
+    public KnowledgeDocument getDocumentById(Long documentId) {
+        return documentId == null ? null : this.getById(documentId);
+    }
+
     private final ModelProviderService modelProviderService;
     private final DocumentChunkMapper chunkMapper;
     private final KnowledgeIndexingService indexingService;

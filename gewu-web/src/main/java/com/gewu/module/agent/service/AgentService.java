@@ -579,8 +579,7 @@ public class AgentService implements SubAgentRunner {
                             finalRagSimilarityThreshold != null ? finalRagSimilarityThreshold : 0.0,
                             finalAgentCitationGate != null ? finalAgentCitationGate : 0.55);
                     java.util.List<KnowledgeSearchResult> scopedResults = libraryScoped
-                            ? knowledgeBaseService.hybridSearchInLibraries(
-                                    userMessage, finalScopeBaseIds, topK, citationGate)
+                            ? searchWithExpansion(userMessage, finalScopeBaseIds, topK, citationGate)
                             : List.of();
                     if (libraryScoped) {
                         for (KnowledgeSearchResult r : scopedResults) {
@@ -995,6 +994,44 @@ public class AgentService implements SubAgentRunner {
         });
     }
 
+    /**
+     * V2.18.0/F-1.1：Query 扩展召回——多查询结果按 chunkId 合并（同 chunk 取最高分），保持 topK。
+     * 扩展失败降级为原始查询单路（QueryExpansionService 内部已兑底）。
+     */
+    private java.util.List<KnowledgeSearchResult> searchWithExpansion(String query, java.util.List<String> kbIds,
+                                                                     int topK, double citationGate) {
+        java.util.List<String> queries = queryExpansionService.expand(query);
+        if (queries.size() <= 1) {
+            return knowledgeBaseService.hybridSearchInLibraries(query, kbIds, topK, citationGate);
+        }
+        java.util.Map<Long, KnowledgeSearchResult> merged = new java.util.LinkedHashMap<>();
+        java.util.List<KnowledgeSearchResult> noId = new java.util.ArrayList<>();
+        for (String q : queries) {
+            try {
+                for (KnowledgeSearchResult r : knowledgeBaseService.hybridSearchInLibraries(
+                        q, kbIds, topK, citationGate)) {
+                    if (r.getChunkId() == null) {
+                        noId.add(r);
+                        continue;
+                    }
+                    KnowledgeSearchResult cur = merged.get(r.getChunkId());
+                    if (cur == null || (r.getSimilarity() != null
+                            && (cur.getSimilarity() == null || r.getSimilarity() > cur.getSimilarity()))) {
+                        merged.put(r.getChunkId(), r);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[F-1.1] 扩展查询召回失败（忽略该查询）：query='{}', err={}", q, e.getMessage());
+            }
+        }
+        java.util.List<KnowledgeSearchResult> out = new java.util.ArrayList<>(merged.values());
+        out.sort((a, b) -> Double.compare(
+                b.getSimilarity() == null ? 0.0 : b.getSimilarity(),
+                a.getSimilarity() == null ? 0.0 : a.getSimilarity()));
+        out.addAll(noId);
+        return out.size() > topK ? out.subList(0, topK) : out;
+    }
+
     // ==================== 审批 ====================
 
     /**
@@ -1354,6 +1391,9 @@ public class AgentService implements SubAgentRunner {
 
     /** V2.17.x/M-7：steering 注入通道（会话进行中 run 的新消息注入） */
     private final com.gewu.module.agent.steering.SteeringChannel steeringChannel;
+
+    /** V2.18.0/F-1.1：Query 扩展（multiQuery 召回） */
+    private final com.gewu.module.knowledge.service.QueryExpansionService queryExpansionService;
 
     private void persistAssistantExchange(String sessionId, Long userId, String model,
                                           String reply, int inputTokens, int outputTokens,

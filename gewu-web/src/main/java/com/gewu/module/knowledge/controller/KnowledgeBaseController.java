@@ -35,6 +35,26 @@ public class KnowledgeBaseController {
     private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
     private final com.gewu.module.knowledge.service.KnowledgeLibraryService libraryService;
 
+    /**
+     * V2.18.0/F-1.2：引用原文回查（getQuote 对标）——按 chunkId 取完整原文片段 + 所属文档信息。
+     * 证据面板点开看原文（evidence 里已有 chunkId），只读端点（认证即可，同检索语义）。
+     */
+    @GetMapping("/quote/{chunkId}")
+    public R<java.util.Map<String, Object>> quote(@PathVariable Long chunkId) {
+        var chunk = knowledgeBaseService.getChunk(chunkId);
+        if (chunk == null) {
+            throw new com.gewu.common.BizException(404, "引用片段不存在: " + chunkId);
+        }
+        var doc = knowledgeBaseService.getDocumentById(chunk.getDocumentId());
+        java.util.Map<String, Object> r = new java.util.LinkedHashMap<>();
+        r.put("chunkId", chunk.getId());
+        r.put("documentId", chunk.getDocumentId());
+        r.put("docName", doc != null ? doc.getFileName() : null);
+        r.put("chunkIndex", chunk.getChunkIndex());
+        r.put("content", chunk.getContent());
+        return R.success(r);
+    }
+
     @PostMapping("/upload")
     public R<KnowledgeDocument> upload(
             @RequestParam("file") MultipartFile file,
