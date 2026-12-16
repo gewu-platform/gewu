@@ -53,7 +53,7 @@ class CorpusCasesConsistencyTest {
                 String n = p.getFileName().toString();
                 return n.endsWith(".md") || n.endsWith(".txt");
             }).sorted().toList()) {
-                String text = Files.readString(file, StandardCharsets.UTF_8);
+                String text = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n"); // CRLF/LF 归一化：本地与 CI checkout 换行差异不影响 digest 锚定
                 long fileSize = Files.size(file);
                 List<String> chunks = PARSE_SERVICE.chunkText(text, fileSize);
                 assertThat(chunks).as("语料 %s 应为单 chunk（评测集 digest 锚定前提）", file.getFileName())

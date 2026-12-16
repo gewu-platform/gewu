@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Query 扩展 multiQuery**：新增 `QueryExpansionService`（激活 chat 模型改写原问为 N 条查询，默认开/2 条，可配）；`AgentService.searchWithExpansion` 按 chunkId 合并去重（取最高分）、相似度排序、截回 topK；失败/关闭降级单路；评测门禁不接扩展保基线语义
   - **引用原文回查**：`GET /api/knowledge/quote/{chunkId}` 返回完整原文 + 文档名/序号（evidence quote 仅 160 字截断）；chunk 缺失 404、文档缺失容错
   - **分块工程化**：Markdown 表格原子块（不切散行列，超限整表独占）；token 口径聚合（CJK 1 字≈1 token、其余 4 字符≈1 token）
-- 评测语料 digest 重锚（分块算法变更的预期后果，一致性测试按设计暴露）
+- 评测一致性测试补 CRLF/LF 归一化：本地工作区 CRLF 与 CI checkout LF 的换行差异不再污染 digest 锚定（误判的"重锚"已回滚——归一化后原 digest 8aed 在新分块算法下保持不变，语料为短单段无表格、算法输出等价）
 - 测试：+14 用例（QE 6 / Quote 3 / Chunking 5）；全量回归 436 全绿
 
 ### Deferred（决策记录见 ROADMAP）
