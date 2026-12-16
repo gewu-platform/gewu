@@ -88,12 +88,9 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
-      # 依赖漏洞扫描（报告型）+ NVD 数据缓存。
-      # run #184/#185 实证链：匿名 NVD API 在 GitHub 共享出口 IP 上基本恒 429（全球无 key CI 共享匿名配额），
-      # 且插件 13.x 对 NVD 更新异常始终致命（failOnError 不覆盖 update 阶段）——重试/降级均无效。
-      # 真正解法：仓库配 NVD_API_KEY secret（免费注册 nvd.nist.gov，50 req/30s）后把 continue-on-error 改回 false
-      # 即成为真 CVSS≥9 阻断门禁；插件已预埋 key 注入（空串回落匿名）。
-      # 数据缓存：拿到 key 后首跑全量成功一次，后续 run 增量拉取（匿名限速内）不再 429。
+      # 依赖漏洞扫描：CVSS≥9 真阻断（NVD_API_KEY 已配入仓库 secret，限速 50 req/30s）。
+      # 历史：#184/#185 匿名 NVD 在 GH 共享出口恒 429（且插件 13.x 对 NVD 更新异常始终致命）→ 曾降报告型；
+      # key 到位后恢复阻断。NVD 数据缓存使首跑全量成功后后续 run 增量拉取。
       - name: Cache dependency-check NVD data
         uses: actions/cache@v4
         with:
@@ -107,7 +104,7 @@ jobs:
           -Ddependency-check.failBuildOnCVSS=9
           -Ddependency-check.nvdApiKey=${NVD_API_KEY}
           -Ddependency-check.failOnError=false
-        continue-on-error: true  # TODO(NVD_API_KEY 配置后改 false)：当前匿名恒 429，报告型留档
+        continue-on-error: false
 
       - name: Upload dependency-check report
         if: always()
