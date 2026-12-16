@@ -93,18 +93,92 @@ public class DocumentParseService {
         return chunkText(text, chunkSize, overlap);
     }
 
-    private List<String> chunkText(String text, int chunkSize, int overlap) {
-        List<String> chunks = new ArrayList<>();
+
+    /**
+     * V2.18.0/F-1.3：近 token 估算——CJK 字符 ≈1 token，其余 ≈4 字符/token。
+     * 聚合比较改用 token 口径（中英混排下 chunk 的 token 密度更均匀；纯中文与原字符口径基本一致）。
+     */
+    static int estimateTokens(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        int cjk = 0;
+        int other = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF)
+                    || (c >= 0x3000 && c <= 0x303F) || (c >= 0xFF00 && c <= 0xFFEF)) {
+                cjk++;
+            } else {
+                other++;
+            }
+        }
+        return cjk + (other + 3) / 4;
+    }
+
+    /** 行是否为 Markdown 表格行（strip 后 | 开头且 | 结尾） */
+    private static boolean isTableRow(String line) {
+        String t = line.strip();
+        return t.startsWith("|") && t.endsWith("|") && t.length() >= 2;
+    }
+
+    /**
+     * V2.18.0/F-1.3：按行扫成块——连续表格行聚合为「表格原子块」，其余按空行分段。
+     * 返回 [blockText, isTable(1/0)] 对。
+     */
+    private List<String[]> toBlocks(String text) {
+        List<String[]> blocks = new ArrayList<>();
+        String[] lines = text.split("\n", -1);
+        StringBuilder table = new StringBuilder();
+        StringBuilder para = new StringBuilder();
+        for (String line : lines) {
+            if (isTableRow(line)) {
+                if (para.length() > 0) {
+                    blocks.add(new String[]{para.toString().strip(), "0"});
+                    para = new StringBuilder();
+                }
+                table.append(line.strip()).append('\n');
+            } else {
+                if (table.length() > 0) {
+                    blocks.add(new String[]{table.toString().strip(), "1"});
+                    table = new StringBuilder();
+                }
+                para.append(line).append('\n');
+            }
+        }
+        if (table.length() > 0) blocks.add(new String[]{table.toString().strip(), "1"});
+        if (para.length() > 0) blocks.add(new String[]{para.toString().strip(), "0"});
+        return blocks;
+    }
+
+    List<String> chunkText(String text, int chunkSize, int overlap) {        List<String> chunks = new ArrayList<>();
         if (text == null || text.isBlank()) return chunks;
 
-        String[] paragraphs = text.split("\\n\\s*\\n");
+        // V2.18.0/F-1.3：块化扫描（表格原子块）+ token 口径聚合
+        List<String[]> blocks = toBlocks(text);
         StringBuilder currentChunk = new StringBuilder();
 
-        for (String para : paragraphs) {
-            String trimmed = para.trim();
+        for (String[] pair : blocks) {
+            String trimmed = pair[0];
+            boolean isTable = "1".equals(pair[1]);
             if (trimmed.isEmpty()) continue;
 
-            if (currentChunk.length() + trimmed.length() > chunkSize && currentChunk.length() > 0) {
+            int blockTokens = estimateTokens(trimmed);
+            boolean fits = estimateTokens(currentChunk.toString()) + blockTokens <= chunkSize;
+
+            if (isTable) {
+                // 表格原子块：合不下先 flush 当前 chunk；自身超限也保持整表（不切散行列）
+                if (!fits && currentChunk.length() > 0) {
+                    chunks.add(currentChunk.toString());
+                    currentChunk = new StringBuilder();
+                }
+                if (currentChunk.length() > 0) currentChunk.append("\n\n");
+                currentChunk.append(trimmed);
+                // 表格后总是独立收口（防后续段落把表挤过限）
+                chunks.add(currentChunk.toString());
+                currentChunk = new StringBuilder();
+                continue;
+            }
+
+            if (!fits && currentChunk.length() > 0) {
                 chunks.add(currentChunk.toString());
                 String overlapStr = currentChunk.length() > overlap
                         ? currentChunk.substring(currentChunk.length() - overlap)
@@ -122,9 +196,16 @@ public class DocumentParseService {
             chunks.add(currentChunk.toString());
         }
 
-        return chunks.stream()
-                .flatMap(c -> splitIfTooLong(c, chunkSize, overlap).stream())
-                .toList();
+        // 表格原子块不参与 splitIfTooLong（避免切散行列）；其余超限块仍按字符兜底切分
+        List<String> out = new ArrayList<>();
+        for (String c : chunks) {
+            if (c.lines().allMatch(DocumentParseService::isTableRow)) {
+                out.add(c);
+            } else {
+                out.addAll(splitIfTooLong(c, chunkSize, overlap));
+            }
+        }
+        return out;
     }
 
     private List<String> splitIfTooLong(String text, int chunkSize, int overlap) {

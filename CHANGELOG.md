@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.18.0] - 2026-12-16
+
+### Added
+- **feat-01 RAG 深度第一批（对标 FastGPT，grilling 共识范围 1+2+4）**：
+  - **Query 扩展 multiQuery**：新增 `QueryExpansionService`（激活 chat 模型改写原问为 N 条查询，默认开/2 条，可配）；`AgentService.searchWithExpansion` 按 chunkId 合并去重（取最高分）、相似度排序、截回 topK；失败/关闭降级单路；评测门禁不接扩展保基线语义
+  - **引用原文回查**：`GET /api/knowledge/quote/{chunkId}` 返回完整原文 + 文档名/序号（evidence quote 仅 160 字截断）；chunk 缺失 404、文档缺失容错
+  - **分块工程化**：Markdown 表格原子块（不切散行列，超限整表独占）；token 口径聚合（CJK 1 字≈1 token、其余 4 字符≈1 token）
+- 评测语料 digest 重锚（分块算法变更的预期后果，一致性测试按设计暴露）
+- 测试：+14 用例（QE 6 / Quote 3 / Chunking 5）；全量回归 436 全绿
+
+### Deferred（决策记录见 ROADMAP）
+- feat-01 #3 标签/元数据过滤、#5 外部数据源、#6 集合级 ACL → 挂触发条件/并入 V3.0.0
+- 存量文档重切重索引 → 候选池（重切需重解析+重嵌入）
+
 ## [v2.17.7] - 2026-12-15
 
 ### Added
