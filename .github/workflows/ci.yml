@@ -84,27 +84,26 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
-      # 依赖漏洞扫描：V2.21.0 起收紧为 CVSS≥9 阻断（D5 后半句兑现；此前为报告型不阻断）。
-      # run #184 教训：NVD API 匿名限流 429 会把「扫描器自身拉数据失败」误判为「发现高危漏洞」而红——
-      # 处置：① failBuildOnCVSS 配置键前缀修正为 dependency-check（插件属性名不带 maven）；
-      # ② NVD 匿名 key 限速 5 请求/30s，无 key 首跑全量下载必撞——加 failOnError=false 允许
-      # NVD 源拉取失败时降级为本地缓存扫描（仍产出报告），真 CVE 命中仍阻断；
-      # ③ 重试 3 次应对瞬态 429（与 mvn 依赖解析 429 重试同策略）。
-      # V2.17.5 后记：第三方 docker action（dependency-check/Dependency-Check_Action@main）在
-      # run #161 秒退无输出（continue-on-error 吞掉，artifact 空）——改用 maven 插件，日志留痕可排查。
-      # NVD 数据首跑下载较慢属正常；报告输出 target/dependency-check-report.html
+      # 依赖漏洞扫描（报告型）+ NVD 数据缓存。
+      # run #184/#185 实证链：匿名 NVD API 在 GitHub 共享出口 IP 上基本恒 429（全球无 key CI 共享匿名配额），
+      # 且插件 13.x 对 NVD 更新异常始终致命（failOnError 不覆盖 update 阶段）——重试/降级均无效。
+      # 真正解法：仓库配 NVD_API_KEY secret（免费注册 nvd.nist.gov，50 req/30s）后把 continue-on-error 改回 false
+      # 即成为真 CVSS≥9 阻断门禁；插件已预埋 key 注入（空串回落匿名）。
+      # 数据缓存：拿到 key 后首跑全量成功一次，后续 run 增量拉取（匿名限速内）不再 429。
+      - name: Cache dependency-check NVD data
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: odc-nvd-data
+          restore-keys: odc-nvd-data-
       - name: Dependency scan (OWASP dependency-check-maven)
-        run: |
-          ok=false
-          for i in 1 2 3; do
-            mvn -B -q org.owasp:dependency-check-maven:check -DskipTests \
-              -Ddependency-check.failBuildOnCVSS=9 \
-              -Ddependency-check.failOnError=false && ok=true && break
-            echo "dependency-check attempt $i failed (NVD 429?), retrying in $((i*30))s..."
-            sleep $((i*30))
-          done
-          $ok || exit 1
-        continue-on-error: false
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
+          -Ddependency-check.failBuildOnCVSS=9
+          -Ddependency-check.nvdApiKey=${NVD_API_KEY}
+          -Ddependency-check.failOnError=false
+        continue-on-error: true  # TODO(NVD_API_KEY 配置后改 false)：当前匿名恒 429，报告型留档
 
       - name: Upload dependency-check report
         if: always()
