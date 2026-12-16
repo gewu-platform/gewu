@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.20.0] - 2026-12-16
+
+### Added
+- **feat-02 工作流节点扩展第二批（V2.19.0 deferred 项兑现）**：
+  - **classifier 节点**：`ClassifierNodeHandler`——LLM 分类路由，与 llm 节点同源 ChatModel 调用；categories 注入 prompt 强约束 + contains 归一防噪声，不可归入候选 fail-fast；输出供下游条件边 `{{nodeId}} == '类别'` 消费
+  - **ifElse 节点**：`IfElseNodeHandler`——多分支路由器，cases 有序取第一条为真 + else 兜底；条件求值复用 `WorkflowGraph.evalCondition`（升 public，单一求值器防语义漂移）
+- 设计不变式：路由统一走边条件，节点只产生分支值不改图遍历
+- 测试：ClassifierNodeHandlerTest 8 + IfElseNodeHandlerTest 8；全量回归 465 全绿
+
 ## [v2.19.0] - 2026-12-16
 
 ### Added
