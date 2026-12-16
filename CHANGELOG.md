@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.19.0] - 2026-12-16
+
+### Added
+- **feat-02 工作流节点扩展第一批（grilling 共识范围 1+2）**：
+  - **tool 节点**：新增 `ToolNodeHandler`（type=tool）——工作流复用 `ToolRegistry.execute` **全语义**（风险分级/沙箱路由/直执行审计与 Agent 工具调用同源无旁路）；config `toolName` + `args` 对象模板（值经 ctx.render 渲染）或字符串模板整体渲染后解析；未注册/缺配置 fail-fast；`database/workflows/demo-tool.json` 示例
+  - **变量系统升级**：`WorkflowContext.render` 新增 `{{nodeId.output.sub}}` 点分引用（首段命中节点槽位沿 Map 层级下探）；整键精确匹配优先兼容含点号旧键；未命中引用 WARN 诊断（合法性校验）
+- Deferred：ifElse 增强/classifier（第二批）、循环/并行子图（触发条件）、可视化编辑器（另立项）、定义版本快照（候选）
+- 测试：ToolNodeHandlerTest 7 + WorkflowContextVariablesTest 6；全量回归 449 全绿
+
 ## [v2.18.0] - 2026-12-16
 
 ### Added
