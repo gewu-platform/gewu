@@ -100,10 +100,19 @@ jobs:
       - name: Dependency scan (OWASP dependency-check-maven)
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
-          -Ddependency-check.failBuildOnCVSS=9
-          -Ddependency-check.nvdApiKey=${NVD_API_KEY}
-          -Ddependency-check.failOnError=false
+        run: |
+          ok=false
+          for i in 1 2 3; do
+            mvn -B -q org.owasp:dependency-check-maven:check -DskipTests \
+              -Ddependency-check.failBuildOnCVSS=9 \
+              -Ddependency-check.nvdApiKey="$NVD_API_KEY" \
+              -Ddependency-check.failOnError=false && ok=true && break
+            echo "::warning::dependency-check attempt $i failed (NVD 429 mid-pull)"
+            # NVD 对单 key 也有突发限流；插件页级无重试，中途 429 即致命。
+            # 数据目录已入 cache，重试从已拉取断点继续（每次重跑都更接近全量）。
+            sleep $((i * 60))
+          done
+          $ok || exit 1
         continue-on-error: false
 
       - name: Upload dependency-check report
