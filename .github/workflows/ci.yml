@@ -102,8 +102,24 @@ jobs:
           path: ~/.m2/repository/org/owasp/dependency-check-data
           key: odc-nvd-data
           restore-keys: odc-nvd-data-
+      # 门禁条件不能只用 cache-hit：失败的建库 run 也会把无效库写进同一 key（#190 实证）。
+      # 改查 nightly security-scan 最近一次结论：success = 全量库有效，才允许推送侧扫描。
+      - name: Check NVD readiness (nightly scan verdict)
+        id: nvd-ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verdict=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/security-scan.yml/runs?per_page=1" \
+            | grep -o '"conclusion": *"[a-z]*"' | head -1 | grep -o '[a-z]*"$' | tr -d '"')
+          if [ "$verdict" = "success" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::NVD 全量库未就绪（nightly security-scan 最近结论: ${verdict:-none}），本 run 跳过扫描"
+          fi
       - name: Dependency scan (OWASP dependency-check-maven)
-        if: steps.odc-cache.outputs.cache-hit == 'true'   # NVD 全量库就绪后才扫（nightly 负责建库）
+        if: steps.nvd-ready.outputs.ready == 'true'
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
@@ -111,9 +127,6 @@ jobs:
           -Ddependency-check.nvdApiKey="$NVD_API_KEY"
           -Ddependency-check.failOnError=false
         continue-on-error: false
-      - name: Scan skipped (NVD data not ready)
-        if: steps.odc-cache.outputs.cache-hit != 'true'
-        run: echo "::warning::dependency-check NVD 全量库未就绪，本 run 跳过扫描（nightly security-scan 建库中）"
 
       - name: Upload dependency-check report
         if: always()
