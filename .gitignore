@@ -9,3 +9,13 @@ uploads/
 # U5 模式 B：预打包 jar 不进 git（目录经 docker/jar/README.md 保留）
 docker/jar/*.jar
 /.codegraph/
+
+# CI 诊断临时下载件（勿入仓）
+j.json
+r.json
+r1.json
+runid.txt
+pkg_log.txt
+fe_log.txt
+be_log.txt
+job_log.txt
