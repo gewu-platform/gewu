@@ -29,6 +29,9 @@ jobs:
           key: odc-nvd-data
           restore-keys: odc-nvd-data-
 
+      - name: Install modules (reactor resolve)
+        run: mvn -B -q install -DskipTests
+
       - name: Build NVD database
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
@@ -38,11 +41,11 @@ jobs:
             mvn -B -q org.owasp:dependency-check-maven:check -DskipTests \
               -Ddependency-check.nvdApiKey="$NVD_API_KEY" \
               -Ddependency-check.failOnError=false && ok=true && break
-            echo "::warning::attempt $i failed (NVD 429 mid-pull), retry later"
+            echo "::warning::attempt $i failed - NVD 429 mid-pull, retry later"
             sleep $((i * 120))
           done
           $ok || exit 1   # 失败则本夜不更新缓存；明夜重试
 
       - name: Report result
         if: always()
-        run: echo NVD database build finished (see steps above)
+        run: echo "NVD database build finished - see steps above"
