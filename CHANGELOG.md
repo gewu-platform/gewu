@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.21.2] - 2026-12-18
+
+### Changed
+- **依赖扫描主门禁切换 Trivy（老板拍板，对标大厂实践）**：NVD API 自建库在 CI 结构性跑不通（#184-#190 七连红实证），阿里云等云端知识库需付费 → 主门禁切 **Trivy**（聚合 DB = NVD+GHSA+OSV 每日整库发布 ghcr.io，下载静态文件无 API 无限流）；CRITICAL+HIGH 阻断，SARIF 上传 Security tab，`.trivyignore` 误报白名单
+- **dependency-check nightly 降级为可选深查**（`security-scan.yml`）：保留 Maven 依赖树级细粒度匹配供人工审计；失败只告警不红；⚠️ 已标注依赖下载限流问题（Maven Central 对 GH 共享出口 429 + NVD 全量拉取中途 429，含带 key）——逐夜重试收敛，不阻塞门禁
+- 停跑 NVD 建库验证 run #4（202）
+
+### Added
+- `.trivyignore`（CVE 忽略白名单，含用法注释）
 ## [v2.21.1] - 2026-12-16
 
 ### Fixed

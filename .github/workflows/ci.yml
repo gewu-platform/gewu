@@ -88,53 +88,39 @@ jobs:
           echo "=== Surefire results ==="
           find . -path '*/surefire-reports/*.txt' | xargs grep -h 'Tests run' | sort -u
 
-      # 依赖漏洞扫描：CVSS≥9 阻断 + NVD 数据缓存（cron/nightly 逐夜逼近全量）。
-      # 实证链收束（#184-#189）：NVD 全量 250+ 页连续拉取在 GH 共享出口上必然被突发 429 打断
-      # （匿名恒 429；带 key 也在中途挂），插件页级无重试且失败不落库 → actions/cache
-      # 断点续传不成立，推送门禁与数据初始化耦合不可行。
-      # 终态方案：推送 run 仅在有完整 NVD 缓存时才扫描（cache-restore 失败则跳过并提示），
-      # 另立 nightly job 独重试逼近全量（成功一次后推送 run 增量拉取秒过，不再 429）。
-      # TODO: 新建 .github/workflows/security-scan.yml（schedule: 0 18 * * *）承担全量初始化。
-      - name: Cache dependency-check NVD data
-        id: odc-cache
-        uses: actions/cache@v4
+      # 依赖漏洞扫描（主门禁）：Trivy——聚合 DB（NVD+GHSA+OSV）每日整库发布在 ghcr.io，
+      # 直接下载静态文件，无 API 无限流（业界标准做法：Aqua/Google 均替用户聚合好 NVD）。
+      # 决策记录（2026-12-18，老板拍板）：NVD API 自建库在 CI 结构性跑不通（#184-#190 七连红实证），
+      # 阿里云等云端知识库需付费 → 主门禁切 Trivy；dependency-check nightly 降级为可选深查。
+      #CVSS≥9（Trivy 的 CRITICAL+HIGH 近似；severity 门禁用 CRITICAL, HIGH）阻断。
+      - name: Trivy dependency scan
+        uses: aquasecurity/trivy-action@0.28.0
         with:
-          path: ~/.m2/repository/org/owasp/dependency-check-data
-          key: odc-nvd-data
-          restore-keys: odc-nvd-data-
-      # 门禁条件不能只用 cache-hit：失败的建库 run 也会把无效库写进同一 key（#190 实证）。
-      # 改查 nightly security-scan 最近一次结论：success = 全量库有效，才允许推送侧扫描。
-      - name: Check NVD readiness (nightly scan verdict)
-        id: nvd-ready
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          verdict=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/security-scan.yml/runs?per_page=1" \
-            | grep -o '"conclusion": *"[a-z]*"' | head -1 | grep -o '[a-z]*"$' | tr -d '"')
-          if [ "$verdict" = "success" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::NVD 全量库未就绪（nightly security-scan 最近结论: ${verdict:-none}），本 run 跳过扫描"
-          fi
-      - name: Dependency scan (OWASP dependency-check-maven)
-        if: steps.nvd-ready.outputs.ready == 'true'
-        env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: mvn -B -q org.owasp:dependency-check-maven:check -DskipTests
-          -Ddependency-check.failBuildOnCVSS=9
-          -Ddependency-check.nvdApiKey="$NVD_API_KEY"
-          -Ddependency-check.failOnError=false
-        continue-on-error: false
+          scan-type: fs
+          scanners: vuln
+          scan-ref: .
+          skip-dirs: node_modules,target
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+          trivyignores: .trivyignore
 
-      - name: Upload dependency-check report
+      - name: Trivy report (SARIF)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: aquasecurity/trivy-action@0.28.0
         with:
-          name: dependency-check-report
-          path: '**/target/dependency-check-report.html'
-          if-no-files-found: warn
+          scan-type: fs
+          scanners: vuln
+          scan-ref: .
+          skip-dirs: node_modules,target
+          format: sarif
+          output: trivy-results.sarif
+
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
 
   frontend:
     name: Frontend build

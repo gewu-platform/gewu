@@ -1,8 +1,11 @@
 name: security-scan
 
-# NVD 数据初始化/续建专用（独立于推送门禁）：
-# 每夜带 key 重拉 NVD（在 50 req/30s 内；失败不落库是插件行为，逐夜重试逼近全量），
-# 全量成功一次后写入 actions/cache，推送 run 的扫描步骤（cache-hit 条件）即为增量秒过。
+# 【可选深查】OWASP dependency-check NVD 建库（2026-12-18 降级，主门禁已切 Trivy）：
+# ⚠️ 依赖下载限流问题（已知，无法根治）：Maven Central 对 GitHub 共享出口 IP 限流（429），
+#    NVD API 全量拉取（250+ 页）在共享出口上也会被突发 429 打断（含带 key）——
+#    本工作流逐夜重试收敛，某夜成功后缓存全量库；失败不阻塞任何门禁。
+# 深查价值：对 Maven 依赖树的 CVE 匹配比 Trivy 更细（pom 依赖树级），供人工审计用。
+# NVD_API_KEY（secret）注入；限速参数见 Build 步骤。
 on:
   schedule:
     - cron: '30 18 * * *'   # UTC 18:30 = 北京 02:30
@@ -10,7 +13,7 @@ on:
 
 jobs:
   nvd-build:
-    name: NVD database build
+    name: NVD database build (optional deep-scan)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +50,8 @@ jobs:
             echo "::warning::attempt $i failed - NVD 429 mid-pull, retry later"
             sleep $((i * 120))
           done
-          $ok || exit 1   # 失败则本夜不更新缓存；明夜重试
+          # 降级语义：失败只告警不红（主门禁在 Trivy），本夜不更新缓存明夜重试
+          $ok || echo "::warning::NVD 建库本夜未成功（限流），明夜重试；不影响门禁"
 
       - name: Report result
         if: always()
