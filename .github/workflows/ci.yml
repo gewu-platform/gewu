@@ -94,7 +94,7 @@ jobs:
       # 阿里云等云端知识库需付费 → 主门禁切 Trivy；dependency-check nightly 降级为可选深查。
       #CVSS≥9（Trivy 的 CRITICAL+HIGH 近似；severity 门禁用 CRITICAL, HIGH）阻断。
       - name: Trivy dependency scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scanners: vuln
@@ -107,7 +107,7 @@ jobs:
 
       - name: Trivy report (SARIF)
         if: always()
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scanners: vuln
