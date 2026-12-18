@@ -47,7 +47,7 @@
     <!-- V2.21.2：postgresql 覆盖（CVE-2026-54291 修复于 42.7.12） -->
     <postgresql.version>42.7.12</postgresql.version>
         <!-- V2.5.0 M1.1.1：MinIO 文件存储 -->
-        <minio.version>8.5.12</minio.version>
+        <minio.version>8.6.0</minio.version>
         <!-- V2.9.0 R1 T1.1：中文分词（BM25 路，应用层分词无需 PG 扩展） -->
         <jieba-analysis.version>1.0.2</jieba-analysis.version>
     </properties>
