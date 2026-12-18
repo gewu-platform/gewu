@@ -42,6 +42,10 @@
     <tomcat.version>10.1.56</tomcat.version>
     <!-- V2.21.2：jackson 覆盖（CVE-2026-89407 修复于 2.21.7） -->
     <jackson-bom.version>2.21.7</jackson-bom.version>
+    <!-- V2.21.2：guava 覆盖（CVE-2026-102554 修复于 33.7.2，minio 传递） -->
+    <guava.version>33.7.2-jre</guava.version>
+    <!-- V2.21.2：postgresql 覆盖（CVE-2026-54291 修复于 42.7.12） -->
+    <postgresql.version>42.7.12</postgresql.version>
         <!-- V2.5.0 M1.1.1：MinIO 文件存储 -->
         <minio.version>8.5.12</minio.version>
         <!-- V2.9.0 R1 T1.1：中文分词（BM25 路，应用层分词无需 PG 扩展） -->
