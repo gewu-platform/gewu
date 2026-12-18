@@ -40,7 +40,10 @@ jobs:
           for i in 1 2 3; do
             mvn -B -q org.owasp:dependency-check-maven:check -DskipTests \
               -Ddependency-check.nvdApiKey="$NVD_API_KEY" \
-              -Ddependency-check.failOnError=false && ok=true && break
+              -Ddependency-check.failOnError=false \
+              -Ddependency-check.nvdApiDelay=6000 \
+              -Ddependency-check.nvdConcurrency=2 \
+              -Ddependency-check.nvdApiMaxRetries=12 && ok=true && break
             echo "::warning::attempt $i failed - NVD 429 mid-pull, retry later"
             sleep $((i * 120))
           done
