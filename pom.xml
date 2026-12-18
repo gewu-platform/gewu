@@ -121,6 +121,13 @@
           <artifactId>bcprov-jdk18on</artifactId>
           <version>${bcprov-jdk18on.version}</version>
         </dependency>
+
+        <!-- V2.21.2：guava 显式覆盖（minio 传递 33.0.0-jre 有 CVE-2026-102554） -->
+        <dependency>
+          <groupId>com.google.guava</groupId>
+          <artifactId>guava</artifactId>
+          <version>${guava.version}</version>
+        </dependency>
         </dependencies>
 </dependencyManagement>
 </project>
