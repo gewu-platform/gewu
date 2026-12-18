@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **dependency-scan 基础设施链闭环（#188/#189 后记）**：NVD 全量拉取在 GH 共享出口上无法一次完成（匿名/带 key 均中途 429；插件页级无重试且失败不落库，actions/cache 断点续传不成立）。终态处置：推送 run 的扫描仅在 NVD 全量缓存就绪（cache-hit）后执行，未就绪跳过并提示；**新增独立 `security-scan.yml` nightly 工作流**逐夜重试建库（cron 02:30 北京），成功一次后推送 run 增量扫秒过、不再 429
 - NVD_API_KEY（secret）保持注入；CVSS≥9 阻断语义不变
+- **CVE 清零（六轮升级）**：Boot 3.2.4→3.5.16（跨线，6.1 EOL）、spring 6.2.19 / tomcat 10.1.59 / jackson 2.21.7 / netty 4.1.137 / bcprov 1.87 / guava 33.7.2-jre / postgresql 42.7.12 / minio 8.6.0 / pgvector-mcp 1.11.8-beta19——Trivy 首扫检出的全部 CRITICAL/HIGH（13 项）已修；豁免 5 条（Spring 7 批次 3 条修复在 7.0.9、snappy 2 条 DB 矛盾误报，均注明理由+2027-03 复评）；全量回归 472 全绿；CI #202 双绿
 
 ## [v2.21.0] - 2026-12-16
 
