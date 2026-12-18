@@ -15,7 +15,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.4</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -34,6 +34,8 @@
         <langchain4j-mcp.version>1.11.7-beta19</langchain4j-mcp.version>
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <hutool-jwt.version>5.8.28</hutool-jwt.version>
+    <!-- V2.21.2：覆盖 minio 传递的旧版 bcprov（CVE-2026-75595，修复于 1.87） -->
+    <bcprov-jdk18on.version>1.87</bcprov-jdk18on.version>
         <!-- V2.5.0 M1.1.1：MinIO 文件存储 -->
         <minio.version>8.5.12</minio.version>
         <!-- V2.9.0 R1 T1.1：中文分词（BM25 路，应用层分词无需 PG 扩展） -->
@@ -103,6 +105,12 @@
                 <artifactId>jieba-analysis</artifactId>
                 <version>${jieba-analysis.version}</version>
             </dependency>
+                <!-- V2.21.2：bcprov 显式覆盖（minio 传递 1.78 有 CVE-2026-75595） -->
+        <dependency>
+          <groupId>org.bouncycastle</groupId>
+          <artifactId>bcprov-jdk18on</artifactId>
+          <version>${bcprov-jdk18on.version}</version>
+        </dependency>
         </dependencies>
-    </dependencyManagement>
+</dependencyManagement>
 </project>
