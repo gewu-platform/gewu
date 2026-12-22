@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="448" viewBox="0 0 1200 448"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Gewu — 企业级 AI Agent 平台（Java 17 + Spring Boot 3.5 + LangChain4j + pgvector）</title>
+  <desc id="desc">Gewu 仓库主页横幅：左侧为熊猫标识、平台名与价值主张；右侧为一次对话请求的完整链路（SSE 流式 → function calling → 审批网关 → RAG 检索 → 监控埋点），链路上标注真实端点与指标。</desc>
+
+  <defs>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif; }
+    </style>
+  </defs>
+
+  <!-- 浅色背景（源自 logo：白底 + 深海军蓝） -->
+  <rect width="1200" height="448" rx="26" fill="#ffffff"/>
+  <line x1="600" y1="0" x2="600" y2="448" stroke="#e3e8ee" stroke-width="1"/>
+
+  <!-- ============ 左：标识 + 名称 + 价值 ============ -->
+  <g id="brand" transform="translate(48 40)">
+    <!-- 熊猫标识（几何复刻 docs/banner.png：深蓝 #1e3a5f） -->
+    <g transform="translate(0 6)">
+      <circle cx="14" cy="14" r="13" fill="#1e3a5f"/>
+      <circle cx="62" cy="14" r="13" fill="#1e3a5f"/>
+      <circle cx="38" cy="42" r="30" fill="none" stroke="#1e3a5f" stroke-width="7"/>
+      <ellipse cx="28" cy="40" rx="8" ry="11" fill="#1e3a5f"/>
+      <ellipse cx="48" cy="40" rx="8" ry="11" fill="#1e3a5f"/>
+      <circle cx="28" cy="43" r="2.5" fill="#ffffff"/>
+      <circle cx="48" cy="43" r="2.5" fill="#ffffff"/>
+      <circle cx="38" cy="55" r="3" fill="#1e3a5f"/>
+      <path d="M30 0 L38 8 L46 0" stroke="#2f6bdb" stroke-width="3" fill="none"/>
+    </g>
+    <text x="92" y="62" class="sans" font-size="56" font-weight="700" fill="#1e3a5f">Gewu</text>
+
+    <text x="0" y="130" class="sans" font-size="21" fill="#42506b">企业级 AI Agent 平台 · 开箱即用</text>
+
+    <g class="sans" font-size="19" fill="#1e3a5f">
+      <text x="0" y="172">真流式 SSE 对话与工具循环编排，</text>
+      <text x="0" y="200">RAG 知识库 + 挂起式人工审批网关，</text>
+      <text x="0" y="228">全套可观测与配额——全部数据留在本地。</text>
+    </g>
+
+    <g class="mono" font-size="17" fill="#64748b">
+      <text x="0" y="274">Java 17 · Spring Boot 3.5 · LangChain4j 1.11</text>
+      <text x="0" y="300">PostgreSQL 16 + pgvector · Vue 3 · Apache-2.0</text>
+    </g>
+
+    <g transform="translate(0 330)">
+      <g>
+        <text class="mono" font-size="30" font-weight="600" fill="#1e3a5f">~23k</text>
+        <text x="0" y="24" class="sans" font-size="15" fill="#64748b">行 Java · 四模块</text>
+      </g>
+      <g transform="translate(110 0)">
+        <text class="mono" font-size="30" font-weight="600" fill="#1e3a5f">120</text>
+        <text x="0" y="24" class="sans" font-size="15" fill="#64748b">REST 端点</text>
+      </g>
+      <g transform="translate(196 0)">
+        <text class="mono" font-size="30" font-weight="600" fill="#1e3a5f">25</text>
+        <text x="0" y="24" class="sans" font-size="15" fill="#64748b">PG 表</text>
+      </g>
+      <g transform="translate(256 0)">
+        <text class="mono" font-size="30" font-weight="600" fill="#1e3a5f">472</text>
+        <text x="0" y="24" class="sans" font-size="15" fill="#64748b">测试全绿</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ============ 右：一次请求的完整链路 ============ -->
+  <g id="request-pipeline" transform="translate(648 34)">
+    <text class="mono" font-size="15" fill="#8494a7" letter-spacing="3">ONE REQUEST, END TO END</text>
+
+    <g transform="translate(0 30)">
+      <rect width="500" height="56" rx="12" fill="#f5f7fa" stroke="#d8dee6" stroke-width="1"/>
+      <circle cx="27" cy="28" r="5" fill="#2f6bdb"/>
+      <text x="46" y="25" class="sans" font-size="18" fill="#1e3a5f">流式对话 <tspan fill="#2f6bdb" font-size="15">SSE 逐 token</tspan></text>
+      <text x="46" y="45" class="mono" font-size="15" fill="#64748b">POST /api/chat/message/stream</text>
+    </g>
+    <line x1="250" y1="86" x2="250" y2="102" stroke="#c3ccd6" stroke-width="1.5"/>
+
+    <g transform="translate(0 102)">
+      <rect width="500" height="56" rx="12" fill="#f5f7fa" stroke="#d8dee6" stroke-width="1"/>
+      <circle cx="27" cy="28" r="5" fill="#8494a7"/>
+      <text x="46" y="25" class="sans" font-size="18" fill="#1e3a5f">工具循环 <tspan fill="#64748b" font-size="15">@Tool 即插即用</tspan></text>
+      <text x="46" y="45" class="mono" font-size="15" fill="#64748b">ToolRegistry · 定义级绑定</text>
+    </g>
+    <line x1="250" y1="158" x2="250" y2="174" stroke="#c3ccd6" stroke-width="1.5"/>
+
+    <g transform="translate(0 174)">
+      <rect x="0" width="238" height="56" rx="12" fill="#f5f7fa" stroke="#d8dee6" stroke-width="1"/>
+      <circle cx="27" cy="28" r="5" fill="#9a6700"/>
+      <text x="46" y="25" class="sans" font-size="18" fill="#1e3a5f">审批网关</text>
+      <text x="46" y="45" class="mono" font-size="15" fill="#64748b">同一 SSE 心跳续跑</text>
+
+      <rect x="262" width="238" height="56" rx="12" fill="#f5f7fa" stroke="#1a7f37" stroke-width="1"/>
+      <circle cx="289" cy="28" r="5" fill="#1a7f37"/>
+      <text x="308" y="25" class="sans" font-size="18" fill="#1e3a5f">RAG 检索</text>
+      <text x="308" y="45" class="mono" font-size="15" fill="#64748b">pgvector 2048 维</text>
+    </g>
+    <line x1="500" y1="230" x2="500" y2="246" stroke="#c3ccd6" stroke-width="1.5"/>
+
+    <g transform="translate(0 246)">
+      <rect width="500" height="56" rx="12" fill="#f5f7fa" stroke="#d8dee6" stroke-width="1"/>
+      <circle cx="27" cy="28" r="5" fill="#8250df"/>
+      <text x="46" y="25" class="sans" font-size="18" fill="#1e3a5f">全链路埋点 <tspan fill="#8250df" font-size="15">用量三视图 + 配额</tspan></text>
+      <text x="46" y="45" class="mono" font-size="15" fill="#64748b">llm_call_log · audit_log</text>
+    </g>
+
+    <g transform="translate(0 318)">
+      <rect width="500" height="42" rx="12" fill="#eff6ff" stroke="#2f6bdb" stroke-width="1" stroke-dasharray="4 3"/>
+      <text x="250" y="27" text-anchor="middle" class="sans" font-size="17" fill="#1e3a5f">🔒 状态 · 向量 · 凭据全部本地 —— 无遥测无上报</text>
+    </g>
+  </g>
+
+  <!-- 底部 repo 指引 -->
+  <g id="meta-strip" transform="translate(48 428)" class="mono" font-size="15" fill="#8494a7">
+    <text x="0">docs/API.md · ARCHITECTURE.md · DEPLOY.md · SECURITY.md</text>
+    <text x="640" fill="#2f6bdb">github.com/gewu-platform</text>
+  </g>
+</svg>

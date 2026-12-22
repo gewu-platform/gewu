@@ -1,18 +1,19 @@
 # Gewu — 企业级 AI Agent 平台
 
-<p align="center"><img src="docs/banner.png" alt="Gewu" width="680" /></p>
-
+<p align="center">
+  <img src="./assets/readme/hero.svg" width="100%" alt="Gewu — 企业级 AI Agent 平台：真流式 SSE 对话与工具循环编排，RAG 知识库 + 挂起式人工审批网关，全套可观测与配额，数据全部留在本地。Java 17 + Spring Boot 3.5 + LangChain4j + pgvector。">
+</p>
 
 <p align="center">
   <a href="#-quick-start"><img src="https://img.shields.io/badge/Java-17-blue" alt="Java 17"></a>
-  <a href="#-quick-start"><img src="https://img.shields.io/badge/Spring%20Boot-3.2-brightgreen" alt="Spring Boot 3.2"></a>
+  <a href="#-quick-start"><img src="https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen" alt="Spring Boot 3.5"></a>
   <img src="https://img.shields.io/badge/LangChain4j-1.11.7-orange" alt="LangChain4j 1.11.7">
   <img src="https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-blueviolet" alt="PG16+pgvector">
   <img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3">
   <img src="https://img.shields.io/badge/License-Apache--2.0-green" alt="Apache-2.0">
 </p>
 
-**Gewu（格物）** 是基于 **LangChain4j 1.11.7 + Spring Boot 3.2 + PostgreSQL/pgvector** 的企业级 AI Agent 全栈平台。覆盖对话（真流式 SSE）、RAG 知识库、Prompt 版本管理、LLM 监控与用量报表、Agent 工具编排（审批网关）、模型配置中心六大能力域，开箱即可作为企业 AI 中台底座或二开起点。
+**Gewu（格物）** 是基于 **LangChain4j 1.11.7 + Spring Boot 3.5 + PostgreSQL/pgvector** 的企业级 AI Agent 全栈平台。覆盖对话（真流式 SSE）、RAG 知识库、Prompt 版本管理、LLM 监控与用量报表、Agent 工具编排（审批网关）、模型配置中心六大能力域，开箱即可作为企业 AI 中台底座或二开起点。
 
 > 后端 ~23k 行 Java（253 文件主源码 + 62 测试类，Maven 四模块）| [前端](https://github.com/gewu-platform/gewu-web) ~14.7k 行 Vue | PG 25 表 | 120 REST 端点
 
@@ -20,36 +21,26 @@
 
 ---
 
-## ✨ 能力全景
+## 🧩 能力全景
+
+<p align="center">
+  <img src="./assets/readme/section-capabilities.svg" width="100%" alt="六大能力域：对话（27 端点真 SSE）、Agent 编排（挂起式审批网关）、RAG 知识库（2048 维余弦检索）、Prompt 管理（版本制一键回滚）、监控与报表（用量三视图+配额）、模型配置中心（密钥加密保存即生效）">
+</p>
 
 | 能力域 | 说明 |
 |------|------|
 | 💬 **对话** | 27 端点：会话 CRUD、逐 token 真流式 SSE、多模态预留（V2.5.0 M1）、token 统计落库 |
-| 🤖 **Agent 编排** | lc4j 原生 function calling 循环、5 个对话入口、**挂起式审批网关**（human-in-the-loop，同一 SSE 连接续跑）、Agent 定义 CRUD + 3 个预置模板 |
+| 🧠 **Agent 编排** | lc4j 原生 function calling 循环、5 个对话入口、**挂起式审批网关**（human-in-the-loop，同一 SSE 连接续跑）、Agent 定义 CRUD + 3 个预置模板 |
 | 📚 **RAG 知识库** | md/txt/pdf/docx 上传 → 异步分块索引（2048 维）→ pgvector 余弦检索 → Agent 定义级知识库绑定（请求级参数可覆盖） |
-| 🧩 **Prompt 管理** | 版本制模板（创建自动 +1）、变量提取、渲染执行、一键回滚 |
+| 📝 **Prompt 管理** | 版本制模板（创建自动 +1）、变量提取、渲染执行、一键回滚 |
 | 📊 **监控与报表** | `llm_call_log` 全链路埋点、今日统计卡、24h 分布、模型排行；**用量报表三视图**（按天/用户/Agent）+ 用户级每日 token 配额 |
-| ⚙️ **模型配置中心** | chat/embedding 双类型 Provider 动态接入（AES-256-GCM 密文落库）、保存即生效、连通性测试、密钥只进不出 |
+| ⚙️ **模型配置中心** | chat/embedding 双类型 Provider 动态接入（密钥密文落库）、保存即生效、连通性测试、密钥只进不出 |
 
 ## 🏗️ 架构
 
-```
-gewu/                 gewu-web/
-├── gewu-common/   统一返回/异常/加密   ├── src/views/   页面（Vue3 + AntD）
-├── gewu-client/   LLM 动态工厂        ├── src/api/     模块化 API
-├── gewu-web/      业务模块             └── nginx 托管 dist + /api 反代
-│   ├── auth/user       认证与用户
-│   ├── chat            会话/SSE/多模态
-│   ├── agent           编排/工具/审批
-│   ├── knowledge       RAG
-│   ├── monitor         监控/报表/配额
-│   ├── audit           审计日志（管理面留痕）
-│   ├── settings        模型配置中心
-│   ├── mcp             MCP 客户端与桥接
-│   ├── plugin          插件仓库
-│   └── prompt          模板管理
-└── database/gewu-init.sql  幂等建表（25 表）
-```
+<p align="center">
+  <img src="./assets/readme/architecture.svg" width="100%" alt="架构图：浏览器（Vue3+nginx 反代）→ Spring Boot 业务模块（auth/chat/agent/knowledge/monitor/settings/mcp/plugin/prompt）→ PostgreSQL+pgvector、MinIO、OpenAI 兼容端点；gewu-common 与 gewu-client 为支撑层">
+</p>
 
 细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -79,11 +70,11 @@ mvn spring-boot:run -pl gewu-web
 cd ../gewu-web && npm i && npm run dev   # 前端仓库：github.com/gewu-platform/gewu-web
 ```
 
-浏览器打开 `http://localhost:3001`，默认管理员见 `.env.example` 注释。Docker 部署（compose 一键 server+db）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+浏览器打开 `http://localhost:3001`，默认管理员见 `.env.example` 注释。Docker 部署（compose 一键 server+db）见 [docs/DEPLOY.md](docs/DEPLOY.md)
 
-## 🔌 API 一览
+## 📡 API 一览
 
-93 REST 端点，完整契约见 [docs/API.md](docs/API.md)：
+120 REST 端点，完整契约见 [docs/API.md](docs/API.md)：
 
 | 模块 | 代表端点 |
 |---|---|
@@ -93,15 +84,15 @@ cd ../gewu-web && npm i && npm run dev   # 前端仓库：github.com/gewu-platfo
 | 监控 | `GET /api/monitor/stats`、`GET /api/monitor/usage/report?view=day|user|agent` |
 | 模型配置 | `POST /api/settings/providers`、`POST /api/settings/providers/{id}/test` |
 
-## 💡 技术亮点
+## ✨ 技术亮点
 
 1. **Servlet 栈真流式 SSE** — SseEmitter 后台线程逐事件推送（实测 161 事件 spread 103ms），Flux 直返会被 MVC 缓冲的坑已内置规避
 2. **挂起式工具审批（human-in-the-loop）** — 审批等待期同一 SSE 连接心跳保活（ping），批准后续跑，无需重建编排
 3. **lc4j 原生 function calling 编排** — ToolRegistry 反射注册（@Component + @Tool 即插即用），定义级工具绑定与审批三态
 4. **RAG 检索链路** — 多格式解析（POI/PDFBox）+ 2048 维 multimodal embedding + 余弦检索 + 阈值可配
-5. **模型配置中心** — DB 优先 + yml 兜底的双源工厂，密钥 AES-256-GCM 落库，保存即生效零重启
+5. **模型配置中心** — DB 优先 + yml 兜底的双源工厂，密钥密文落库，保存即生效零重启
 
-## 🛡️ 安全基线
+## 🔒 安全基线
 
 - JWT + DB 令牌状态校验（登出即失效）
 - 密钥只进不出：接口仅回 `sk-****` 掩码；`GEWU_ENCRYPT_KEY` 未配置时回退开发密钥（**生产必须配置**）
@@ -109,7 +100,7 @@ cd ../gewu-web && npm i && npm run dev   # 前端仓库：github.com/gewu-platfo
 
 详见 [SECURITY.md](SECURITY.md)。
 
-## 📊 数据流向与隐私
+## 🛡️ 数据流向与隐私
 
 **一句话**：状态、记忆、凭据都存在你自己的机器上；格物本身不向你之外的任何地方发数据。
 
@@ -144,7 +135,7 @@ cd ../gewu-web && npm i && npm run dev   # 前端仓库：github.com/gewu-platfo
 
 ---
 
-## 📖 文档
+## 📚 文档
 
 | 文档 | 内容 |
 |---|---|
