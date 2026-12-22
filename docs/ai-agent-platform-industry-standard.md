@@ -1,8 +1,8 @@
 # AI Agent 平台行业要求与标准（附格物对照）
 
-> 版本：v1.1（2026-12-22）· 维护：格物项目组
+> 版本：v1.2（2026-12-22 联网复核更新）· 维护：格物项目组
 > 定位：梳理「AI Agent 平台」这一产品品类的行业要求、事实标准与评估框架，并给出格物（Gewu）现状对照。行业标准（第一~五部分）与格物现状（第六部分）分开列明——标准部分对同类平台通用，不随格物演进而改；对照部分随版本更新。
-> 依据：主流开源平台公共能力集（Dify / Coze Studio / FastGPT / n8n / Langflow / RuoYi-AI 等）+ 企业级落地诉求 + 相关协议/法规现状。标注 ⚠️ 的条目为快速演变区，采用前建议复核最新状态。
+> 依据：主流开源平台公共能力集（Dify / Coze Studio / FastGPT / n8n / Langflow / RuoYi-AI 等）+ 企业级落地诉求 + 相关协议/法规现状。协议与平台状态已于 2026-12-22 经 GitHub 官方仓库与官网直连复核（见附录复核记录）；法规类条目仍标注 ⚠️ 为快速演变区。
 > 关联文档：`V3.0.0-PLAN.md`（企业化立项）、`V2.22.0-PLAN.md`（前置批次）、`plan/ROADMAP.md`（决策表）
 
 ---
@@ -76,12 +76,15 @@
 
 | 协议 | 状态 | 说明 |
 |---|---|---|
-| **MCP**（Model Context Protocol） | 事实标准 | 工具/资源接入的主流协议；平台需支持 MCP client 桥接，工具经统一风险分级执行 |
+| **MCP**（Model Context Protocol） | 事实标准 | 工具/资源接入的主流协议（官方仓库 schema 版本化演进，当前 2026-07-28 schema，经 SEP 流程治理）；平台需支持 MCP client 桥接，工具经统一风险分级执行 |
 | **OpenAI 兼容 API** | 事实标准 | 模型接入层 de facto 接口；平台对外提供 API 时也应兼容此形态 |
 | Function Calling | 事实标准 | 工具调用比约束解码更靠前的一层保障 |
-| ACP（Agent Communication Protocol） | ⚠️ 演变中 | 外部 Agent 接入（v1/v2），跨产品 Agent 互操作方向 |
+| **A2A**（Agent2Agent，Linux 基金会 Agentic AI Foundation） | 标准化推进中 | 跨产品 Agent 互操作协议（Google 发起开源，GitHub a2aproject，★27k）；与 ACP 定位互补（服务间互操作 vs 编辑器→Agent） |
+| **ACP**（Agent Client Protocol，Zed 系） | 演变中 | 编辑器/客户端 → Agent 连接协议（Claude Code/Codex/Gemini CLI 等编码 Agent 已接入，生态客户端广泛支持）；对平台型产品的价值低于 MCP/A2A |
 | SSE / WebSocket 流式 | 事实标准 | 流式输出 + 事件契约向后兼容（新字段尾部追加，未知事件忽略） |
 | OAuth 2.x / OIDC | 标准 | 企业 SSO 接入（企业化高线） |
+
+> 2026-12-22 联网复核：MCP schema 走版本化 + SEP 治理流程；A2A 已归入 Linux 基金会 AAIF；ACP 为 Zed 系「editor→agent」协议（与 DSH 系文档所述 ACP 同源），另有 Google 系 A2A 承担 agent↔agent 互操作——两者定位互补，引用时勿混淆。
 
 ## 四、非功能标准
 
@@ -157,11 +160,12 @@ V2.22.0（前置结构改造）→ V3.0.0（R1~R9 企业化）→ 首次 merge �
 
 # 附：主要参考平台与文档
 
-- Dify（LangGenius）——L5 事实标准，多租户/计费/可视化参考
-- Coze Studio（字节开源）——国产大厂完整平台形态
-- FastGPT（labring）——RAG/工作流深度
-- n8n——企业自动化、执行留档、SSO
+- Dify（LangGenius）——L5 事实标准，多租户/计费/可视化参考（★163k；云版档位 Sandbox 免费 500 次应用运行/月 → Professional $590/workspace/年 → Team $1590/workspace/年 → Enterprise 定制，2026-12-22 官网核实；社区版开源自部署全功能免费）
+- Coze Studio（字节开源，coze-dev，★22k）——国产大厂完整平台形态，Apache-2.0
+- FastGPT（labring，★30k）——RAG/工作流深度
+- n8n（★215k，fair-code 许可非纯开源）——企业自动化、执行留档、SSO
+- Langflow（langflow-ai，★157k）——可视化编排参考
 - RuoYi-AI 系——国内管理后台式平台形态（多租户/套餐/授权/沙箱配额实测参考）
 - DeepSeek Harness——harness 品类参照（session log 真相源、capability seams 思想借鉴）
-- 协议：MCP 官方文档、ACP 规范、OpenAI API 兼容层
-- ⚠️ 平台与协议状态基于 2026 年中信息（web_search 未配置时点），重要决策前建议复核
+- 协议：MCP（modelcontextprotocol 官方仓库 + modelcontextprotocol.io）、A2A（a2aproject/A2A，AAIF）、ACP（zed-industries/agent-client-protocol）、OpenAI API 兼容层
+- ⚠️ 复核记录：2026-12-22 经直连 GitHub 官方仓库/官网核实（MCP schema 版本、A2A 基金会归属、Dify 云定价档位、各平台 star 数）。Brave Search 免费档实测需绑卡（放弃）；DDG 直连超时（本机网络环境），web_search 当前用 DuckDuckGo 插件代理，不稳定时改用「GitHub API + 官网直连」混合方式复核。
