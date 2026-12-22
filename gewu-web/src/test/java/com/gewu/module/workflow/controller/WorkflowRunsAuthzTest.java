@@ -10,6 +10,7 @@ import com.gewu.module.workflow.entity.WorkflowRuntimeEntity;
 import com.gewu.module.workflow.mapper.WorkflowRuntimeMapper;
 import com.gewu.module.workflow.mapper.WorkflowRuntimeNodeMapper;
 import com.gewu.module.workflow.service.WorkflowDefinitionRegistry;
+import com.gewu.module.workflow.service.WorkflowDefinitionService;
 import com.gewu.module.workflow.service.WorkflowRuntimeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +38,9 @@ class WorkflowRunsAuthzTest {
 
     @Mock
     private WorkflowDefinitionRegistry definitionRegistry;
+
+    @Mock
+    private WorkflowDefinitionService definitionService;
 
     @Mock
     private WorkflowRuntimeService runtimeService;
@@ -67,7 +71,7 @@ class WorkflowRunsAuthzTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new WorkflowController(
-                        definitionRegistry, runtimeService, runtimeMapper, runtimeNodeMapper,
+                        definitionRegistry, definitionService, runtimeService, runtimeMapper, runtimeNodeMapper,
                         llmNodeHandler, knowledgeRetrievalNodeHandler, startNodeHandler, endNodeHandler,
                         usageQuotaService))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -75,6 +79,13 @@ class WorkflowRunsAuthzTest {
         lenient().when(usageQuotaService.resolveCurrentUserId()).thenReturn(null);
     }
 
+    @Test
+    @DisplayName("V2.22.0 R-A: GET /definitions literal path wins over /{id} variable route")
+    void definitionsListRouteNotShadowedByIdVariable() throws Exception {
+        when(definitionService.listRows()).thenReturn(List.of());
+        mockMvc.perform(get("/api/workflow/definitions")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(definitionService).listRows();
+    }
     private WorkflowRuntimeEntity run(long id, Long triggeredBy) {
         WorkflowRuntimeEntity e = new WorkflowRuntimeEntity();
         e.setId(id);

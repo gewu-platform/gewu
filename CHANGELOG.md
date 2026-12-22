@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.22.0] - 2026-12-22（开发中：R-A 批次）
+
+### Added
+- **前置 A：工作流定义迁库（V2.22.0 R-A，enterprise 分支拉出前的结构改造）**：
+  - 新表 workflow_definition（迁移 V23 + init.sql 双轨同步；id/name/graph_json/enabled/version/creator_id）
+  - 存量导入：database/workflows/*.json 四个 demo 定义随迁移导入（幂等 ON CONFLICT），文件保留为只读种子
+  - WorkflowDefinitionRegistry 改 DB 加载 + 写路径 reload() 缓存失效；**接口签名不变**（调用方零改动：WorkflowController/ScheduleExecutionService/ScheduleManageService）；**删除原 60s 定时轮询**
+  - 定义 CRUD 端点（TA3）：GET/POST/DELETE /api/workflow/definitions、PUT /{id}/enabled/{0|1}（**仅 ADMIN**，SecurityConfig 收口 /api/workflow/definitions/**）
+  - TA4 引用语义：有运行历史（workflow_runtime 引用）的定义禁删（409），无历史物理删除；启停为删除替代出口
+  - 测试：新增 WorkflowDefinitionRegistryTest 8 用例（快照语义/非法行跳过/禁用不加载/禁删保护/写后重建）；全量回归 480 全绿（原基线 472 + 8）
 ## [v2.21.4] - 2026-12-22
 
 ### Changed

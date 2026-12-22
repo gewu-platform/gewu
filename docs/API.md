@@ -386,14 +386,18 @@ Skill 以「提示词包」形态注入 system prompt（只读，不执行其中
 
 ---
 
-## 工作流（/api/workflow，V2.9.0 R2）
+## 工作流（/api/workflow，V2.9.0 R2；V2.22.0 R-A 定义迁库）
 
-工作流定义以 JSON 存放于 `database/workflows/{id}.json`（首批节点类型 `start` / `llm` / `knowledgeRetrieval` / `end`，出边可选 `condition` 条件表达式 `{{key}} == 'value'`）。示例见 `database/workflows/demo-*.json`。
+工作流定义以 DB 表 `workflow_definition` 为真相源（V2.22.0 R-A 迁库，迁移 V23；`graph_json` 列存完整 WorkflowGraph JSON，结构校验在服务层）。原 `database/workflows/{id}.json` 文件保留为只读种子（重建环境用），不再作为运行时真相源。首批节点类型 `start` / `llm` / `knowledgeRetrieval` / `end`，出边可选 `condition` 条件表达式 `{{key}} == 'value'`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/workflow` | 定义列表 |
+| GET | `/api/workflow` | 定义列表（仅启用；registry 快照） |
 | GET | `/api/workflow/{id}` | 定义详情（JSON 结构） |
+| GET | `/api/workflow/definitions` | 定义行列表（管理面：含禁用行与 version/creator 元数据）。**仅 ADMIN**（V2.22.0 R-A TA3） |
+| POST | `/api/workflow/definitions` | 新建/更新定义（body 为完整 WorkflowGraph JSON，id 以 JSON 内为准；更新 version+1；保存后 registry 缓存重建）。**仅 ADMIN** |
+| DELETE | `/api/workflow/definitions/{id}` | 删除定义（有运行历史禁删 409，审计留档保护；无历史物理删除）。**仅 ADMIN** |
+| PUT | `/api/workflow/definitions/{id}/enabled/{0\|1}` | 启用/禁用（禁用为删除的替代出口：保留定义与历史）。**仅 ADMIN** |
 | POST | `/api/workflow/{id}/run` | 运行工作流，**SSE 返回**（body: `{"input":{"query":"..."}}`）。P0/sec-06：受配额闸门保护（含 LLM 节点，超限 429） |
 | GET | `/api/workflow/runs` | 运行历史（可选 `workflowId` 过滤，`limit` 默认 50）。P0/mid-06：ADMIN 全量；普通用户仅可见自己触发的运行（`workflow_runtime.triggered_by`，NULL 历史行仅 ADMIN 可见） |
 | GET | `/api/workflow/runs/{runtimeId}` | 运行详情（含逐节点轨迹，对应 `workflow_runtime_node` 双表留档） |

@@ -234,8 +234,9 @@ WorkflowController（/api/workflow）
       │  POST /{id}/run（SSE 直写，对齐 AgentChatController 管道）
       ▼
 WorkflowEngine.run(graph, input, listener, runId)   // 3 参重载兼容传 null
-  ├─ WorkflowDefinitionRegistry   定义注册中心（database/workflows/{id}.json，
-  │                               gewu.workflow.definitions-dir 可覆盖）
+  ├─ WorkflowDefinitionRegistry   定义注册中心（V2.22.0 R-A 迁库：DB 表
+  │                               workflow_definition 为真相源，启动加载 + 写路径
+  │                               reload() 缓存失效；原 60s 文件轮询已删除）
   ├─ 遍历循环                     start → 逐节点执行 → 条件边选路 → end
   │                               （首条无条件/为真的出边；无可用出边 = 失败）
   ├─ WorkflowNodeHandler SPI      start/llm/knowledgeRetrieval/end（首批）
@@ -358,7 +359,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 - 知识索引孤儿治理：`KnowledgeIndexRecovery`（启动恢复 processing→failed + 每 10 分钟巡检超 30 分钟孤儿）；索引池拒绝策略 CallerRuns→Abort，队列满文档转 failed（不再在 HTTP 线程同步跑分钟级解析）；处理失败清理半写 chunk
 - 向量数据完整性：`document_chunk_vector` 唯一约束 `(chunk_id, model_id)`（V19 迁移，历史重复清理），`insertVector` `ON CONFLICT DO UPDATE`；重嵌入完成后幂等补建分维度 HNSW 索引
 - 事务边界：`sendTextMessage` 移除方法级事务（LLM 调用不再占 Hikari 连接数十秒）；落库由 `ChatMessageService.saveMessage` 短事务各自保证
-- 并发快照：模型配置表与 `WorkflowDefinitionRegistry` 均改 copy-on-write 不可变快照（volatile 引用整体替换，读侧零 IO 零中间态）
+- 并发快照：模型配置表与 `WorkflowDefinitionRegistry` 均改 copy-on-write 不可变快照（volatile 引用整体替换，读侧零 IO 零中间态；R-A 迁库后快照重建由写路径主动触发，不再定时轮询）
 - 任务兜底：`recoverOrphans` 扩至 queued 行；`TaskRuntimeRecovery` 每 5 分钟巡检 running/queued 超 2×execTimeoutMs 的 stale 任务（一次性看门狗的兜底）
 
 **传输与日志（mid-05）**：

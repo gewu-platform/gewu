@@ -42,7 +42,7 @@
 | `RateLimitFilter` | 进程内令牌桶 | N 实例阈值 ×N，登录爆破面放大 | Redis 分布式限流（Redisson） |
 | `AgentApprovalWaiter` | 进程内 ConcurrentHashMap | 决策发到 B 实例，A 实例等待方永远收不到 | Redis Pub/Sub 决策广播 |
 | SSE emitter（chat/agent/workflow） | 本地连接表 | 跨实例事件不可达 | Redis Pub/Sub SSE 广播 |
-| `WorkflowDefinitionRegistry` | 本地文件扫描 + 60s 快照 | 实例间定义版本漂移（窗口内不一致） | 共享存储或配置中心 |
+| `WorkflowDefinitionRegistry` | ~~本地文件扫描 + 60s 快照~~ **已迁库（V2.22.0 R-A）：DB 表 workflow_definition 真相源 + 写路径 reload() 缓存失效** | ~~实例间定义版本漂移~~ 已解除（DB 单一真相源） | 已完成（无需进一步改造） |
 | `ScheduleService` tick | 本地轮询 + 幂等键缓解 | 双跳触发（幂等兜底但不优雅） | 分布式调度锁（ShedLock/Redisson） |
 | `StreamProgressService` | 进程内 Map | A 实例在途生成，B 实例查询不到 | Redis 状态键 |
 | `KnowledgeIndexRecovery` / `TaskRuntimeRecovery` | 进程内 @Scheduled + 表状态机 | 多实例同时恢复（幂等，无害但日志噪音） | 调度锁 |

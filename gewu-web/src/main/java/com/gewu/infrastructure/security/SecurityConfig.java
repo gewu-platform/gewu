@@ -104,6 +104,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/agent/approval/reject").hasRole("ADMIN")
                 // V2.11.0 R2：定时调度管理为运维操作，仅管理员（服务端强制，前端仅展示）
                 .requestMatchers("/api/schedules/**").hasRole("ADMIN")
+                // V2.22.0 R-A TA3：工作流定义管理（迁库后补齐 CRUD）仅管理员；
+                // 注意仅收口 /definitions/** 子路径——运行/列表/历史（/api/workflow/**）仍为认证用户
+                .requestMatchers("/api/workflow/definitions/**").hasRole("ADMIN")
                 .requestMatchers("/actuator/**").hasRole("ACTUATOR") // 执行器需要 ACTUATOR 角色
                 .anyRequest().authenticated()                     // 其他请求必须认证（含 /api/chat/**、/api/service/**、/api/user/**）
             )
