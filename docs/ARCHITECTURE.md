@@ -351,7 +351,7 @@ knowledgeRetrieval 节点复用 `KnowledgeBaseService.search()`（即 V2.9.0 R1 
 
 - 新增 `sys_role`/`sys_user_role` 两表（V18 迁移 + init.sql 同步，ADMIN/USER 种子），Spring 角色 = `ROLE_{code}`
 - `CustomUserDetailsService`：名单制（`AdminAccounts`）与 DB 显式授予双轨叠加——存量行为零改变；DB 查询失败降级名单制（可用性优先）
-- 第二步（权限点化 `@PreAuthorize` 替换 URL 前缀）待排期
+- **第二步（权限点化，V2.22.0 R-B 已落地）**：新增 `sys_permission`/`sys_role_permission` 两表（V24 迁移 + init.sql 同步，ADMIN 角色授全部权限点）；`@EnableMethodSecurity` + `@PreAuthorize("hasAuthority('key')")` 收编全部既有 ADMIN 路由（settings/definitions/approval/evals/trace/schedules/knowledge-ops/workflow-definitions 八组权限点，类级或方法级）；`CustomUserDetailsService` 额外授予权限点 authority（ADMIN = 全部，其余按用户→角色→权限点）；启动自检 `PermissionRegistrySelfCheck`（注解 key 必须已注册，fail-fast）；`/api/auth/me` 与登录响应的 `UserInfoView` 新增 `accessCodes` 字段（前端统一权限判断用，TB3）。URL 前缀规则仍保留兜底（双层），行为零变化
 
 **可靠性（mid-01/02/04）**：
 

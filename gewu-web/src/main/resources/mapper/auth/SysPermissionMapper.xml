@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.auth.mapper.SysPermissionMapper">
+
+    <!-- 全部注册权限点 key（V2.22.0 R-B） -->
+    <select id="selectAllCodes" resultType="java.lang.String">
+        SELECT code FROM sys_permission ORDER BY code
+    </select>
+
+    <!-- 用户经「用户→角色→角色-权限点」链路获得的权限点 key 集合 -->
+    <select id="selectCodesByUserId" resultType="java.lang.String">
+        SELECT DISTINCT p.code
+        FROM sys_user_role ur
+        JOIN sys_role_permission rp ON rp.role_id = ur.role_id
+        JOIN sys_permission p ON p.id = rp.permission_id
+        WHERE ur.user_id = #{userId}
+        ORDER BY p.code
+    </select>
+
+</mapper>

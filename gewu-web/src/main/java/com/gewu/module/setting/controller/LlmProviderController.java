@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.Map;
  * /api/agent/definitions/** 同级，如需收紧为 ADMIN 在 SecurityConfig 追加一行匹配即可。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('settings:manage')")
 @RestController
 @RequestMapping("/api/settings")
 @RequiredArgsConstructor

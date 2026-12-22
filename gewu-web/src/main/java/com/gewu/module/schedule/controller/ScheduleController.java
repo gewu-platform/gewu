@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.List;
  * 安全约束由 SecurityConfig 的 {@code /api/schedules/** → hasRole(ADMIN)} 强制（服务端权限，前端仅展示）。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('schedules:manage')")
 @RestController
 @RequestMapping("/api/schedules")
 @RequiredArgsConstructor

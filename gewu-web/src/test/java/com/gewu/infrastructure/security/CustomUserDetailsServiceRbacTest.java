@@ -1,5 +1,6 @@
 package com.gewu.infrastructure.security;
 
+import com.gewu.module.auth.mapper.SysPermissionMapper;
 import com.gewu.module.auth.mapper.SysUserRoleMapper;
 import com.gewu.module.user.entity.User;
 import com.gewu.module.user.mapper.UserMapper;
@@ -36,11 +37,14 @@ class CustomUserDetailsServiceRbacTest {
     @Mock
     private SysUserRoleMapper sysUserRoleMapper;
 
+    @Mock
+    private SysPermissionMapper sysPermissionMapper;
+
     private CustomUserDetailsService service;
 
     @BeforeEach
     void setUp() {
-        service = new CustomUserDetailsService(userMapper, sysUserRoleMapper);
+        service = new CustomUserDetailsService(userMapper, sysUserRoleMapper, sysPermissionMapper);
     }
 
     private User user(long id, String username) {
@@ -122,5 +126,38 @@ class CustomUserDetailsServiceRbacTest {
     void unknownUserThrows() {
         when(userMapper.findByUsername("ghost")).thenReturn(null);
         assertThrows(UsernameNotFoundException.class, () -> service.loadUserByUsername("ghost"));
+    }
+
+    @Test
+    @DisplayName("V2.22.0 R-B：ADMIN 授全部权限点（hasAuthority 消费）")
+    void adminGetsAllPermissions() {
+        when(userMapper.findByUsername("admin")).thenReturn(user(1, "admin"));
+        when(sysUserRoleMapper.selectRoleCodesByUserId(1L)).thenReturn(List.of());
+        when(sysPermissionMapper.selectAllCodes()).thenReturn(List.of("settings:manage", "trace:view"));
+
+        List<String> auth = authoritiesOf(service.loadUserByUsername("admin"));
+        assertEquals(List.of("ROLE_ADMIN", "ROLE_USER", "settings:manage", "trace:view"), auth);
+    }
+
+    @Test
+    @DisplayName("V2.22.0 R-B：普通用户按「用户→角色→权限点」链路授点")
+    void userGetsGrantedPermissions() {
+        when(userMapper.findByUsername("alice")).thenReturn(user(2, "alice"));
+        when(sysUserRoleMapper.selectRoleCodesByUserId(2L)).thenReturn(List.of("OPS"));
+        when(sysPermissionMapper.selectCodesByUserId(2L)).thenReturn(List.of("evals:manage"));
+
+        List<String> auth = authoritiesOf(service.loadUserByUsername("alice"));
+        assertEquals(List.of("ROLE_OPS", "ROLE_USER", "evals:manage"), auth);
+    }
+
+    @Test
+    @DisplayName("V2.22.0 R-B：权限点查询失败降级——仅角色授权，不阻断认证")
+    void permissionDbFailureDegrades() {
+        when(userMapper.findByUsername("alice")).thenReturn(user(2, "alice"));
+        when(sysUserRoleMapper.selectRoleCodesByUserId(2L)).thenReturn(List.of());
+        when(sysPermissionMapper.selectCodesByUserId(2L)).thenThrow(new RuntimeException("db down"));
+
+        UserDetails details = assertDoesNotThrow(() -> service.loadUserByUsername("alice"));
+        assertEquals(List.of("ROLE_USER"), authoritiesOf(details));
     }
 }

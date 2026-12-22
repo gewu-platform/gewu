@@ -34,6 +34,13 @@
 | 审计日志 | `/api/settings/audit-logs` | 管理面操作留痕查询（V2.4.0，仅 ADMIN） |
 | 可观测 | `/actuator` | health/metrics/prometheus（V2.2.0） |
 
+### 权限模型（V2.22.0 R-B）
+
+- 权限点为「动词:资源」扁平 key（如 `settings:manage`），注册于 `sys_permission` 表；角色-权限点分配见 `sys_role_permission`（ADMIN 角色授全部，行为零变化）
+- 服务端：`@EnableMethodSecurity` + `@PreAuthorize("hasAuthority('key')")` 与 SecurityConfig URL 前缀规则双层兜底；启动自检 `PermissionRegistrySelfCheck` 保证注解 key 必已注册（fail-fast）
+- 已登记者：`settings:manage` / `agent:definitions:manage` / `agent:approval:manage` / `knowledge:ops` / `evals:manage` / `trace:view` / `schedules:manage` / `workflow:definitions:manage`
+- 客户端：`GET /api/auth/me` 与登录响应 `data.user.accessCodes` 返回权限点集合（ADMIN = 全部；前端统一权限判断用，不再各处手写 isAdmin）
+
 ---
 
 ## 对话（/api/chat）

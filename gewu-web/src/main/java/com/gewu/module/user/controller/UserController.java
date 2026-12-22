@@ -31,6 +31,8 @@ public class UserController {
     private final com.gewu.module.auth.service.SysTokenService sysTokenService;
     /** V2.21.0/C2.2：密码变更审计 */
     private final com.gewu.module.audit.service.AuditService auditService;
+    /** V2.22.0 R-B TB3：accessCodes 透出 */
+    private final com.gewu.module.auth.service.PermissionService permissionService;
 
     /**
      * 获取当前用户信息
@@ -149,6 +151,7 @@ public class UserController {
                 .status(user.getStatus())
                 .createTime(user.getCreateTime())
                 .updateTime(user.getUpdateTime())
+                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername()))
                 .build();
     }
 

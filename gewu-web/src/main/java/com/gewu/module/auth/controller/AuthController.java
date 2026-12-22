@@ -39,6 +39,8 @@ public class AuthController {
     private final AuthThrottleService authThrottleService;
     /** P1/mid-05：统一 IP 解析（XFF 可信代理门控，防伪造绕过登录限流） */
     private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
+    /** V2.22.0 R-B TB3：accessCodes 透出（前端统一权限判断） */
+    private final com.gewu.module.auth.service.PermissionService permissionService;
 
     /**
      * 用户登录
@@ -267,6 +269,7 @@ public class AuthController {
                 .createTime(user.getCreateTime())
                 .updateTime(user.getUpdateTime())
                 .admin(AdminAccounts.isAdmin(user.getUsername()))
+                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername()))
                 .build();
     }
 }

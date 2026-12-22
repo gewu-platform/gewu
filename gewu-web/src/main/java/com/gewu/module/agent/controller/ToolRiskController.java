@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ import java.util.UUID;
  * <p>诊断端点只允许固定动作（health/timeout/crash/tool），不开放任意脚本执行。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('settings:manage')")
 @RestController
 @RequestMapping("/api/settings/tool-risks")
 @RequiredArgsConstructor

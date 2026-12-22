@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -24,6 +25,7 @@ import java.util.Map;
  * <p>安全边界：仅读取目录与文件内容作为提示词展示，不执行 SKILL.md 中任何指令。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('settings:manage')")
 @RestController
 @RequestMapping("/api/settings/skills")
 @RequiredArgsConstructor

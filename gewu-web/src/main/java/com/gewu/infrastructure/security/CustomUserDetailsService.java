@@ -1,6 +1,7 @@
 package com.gewu.infrastructure.security;
 
 import com.gewu.infrastructure.security.AdminAccounts;
+import com.gewu.module.auth.mapper.SysPermissionMapper;
 import com.gewu.module.auth.mapper.SysUserRoleMapper;
 import com.gewu.module.user.entity.User;
 import com.gewu.module.user.mapper.UserMapper;
@@ -33,6 +34,8 @@ public class CustomUserDetailsService implements UserDetailsService {
     private final UserMapper userMapper;
     /** P1/arch-01：DB 显式角色授予（名单制双轨叠加） */
     private final SysUserRoleMapper sysUserRoleMapper;
+    /** V2.22.0 R-B：权限点（@PreAuthorize hasAuthority 消费） */
+    private final SysPermissionMapper sysPermissionMapper;
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
@@ -77,6 +80,26 @@ public class CustomUserDetailsService implements UserDetailsService {
             }
         } catch (Exception e) {
             log.warn("[arch-01] 加载 DB 角色失败（降级名单制）：username={}, err={}",
+                    user.getUsername(), e.getMessage());
+        }
+        // V2.22.0 R-B：权限点授予（@PreAuthorize hasAuthority 消费）
+        // ADMIN（名单制或 DB ADMIN 角色）授全部权限点；其余按「用户→角色→权限点」链路。
+        // 失败仅告警（降级为仅角色授权，@PreAuthorize 端点将拒绝非白名单访问）
+        try {
+            boolean isAdmin = AdminAccounts.isAdmin(user.getUsername())
+                    || authorities.stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+            java.util.List<String> codes = isAdmin
+                    ? sysPermissionMapper.selectAllCodes()
+                    : sysPermissionMapper.selectCodesByUserId(user.getId());
+            if (codes != null) {
+                for (String code : codes) {
+                    if (code != null && !code.isBlank()) {
+                        authorities.add(new SimpleGrantedAuthority(code));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[R-B] 加载权限点失败（降级仅角色授权）：username={}, err={}",
                     user.getUsername(), e.getMessage());
         }
         return List.copyOf(authorities);

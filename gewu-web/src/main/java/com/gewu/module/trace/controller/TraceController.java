@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 认证：SecurityConfig {@code /api/trace/**} hasRole("ADMIN")（管理面运维端点，对齐 /api/evals/**）。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('trace:view')")
 @RestController
 @RequestMapping("/api/trace")
 @RequiredArgsConstructor

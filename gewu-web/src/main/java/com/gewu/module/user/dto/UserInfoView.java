@@ -34,4 +34,7 @@ public class UserInfoView {
 
     /** P8b 权限管控：是否管理员（Agent 管理/审批可见性用） */
     private Boolean admin;
+
+    /** V2.22.0 R-B：权限点集合（accessCodes，前端统一权限判断用；ADMIN = 全部） */
+    private java.util.List<String> accessCodes;
 }

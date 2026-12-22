@@ -7,6 +7,7 @@ import com.gewu.module.knowledge.service.ChunkTokenReindexService;
 import com.gewu.module.knowledge.service.KnowledgeBaseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -142,6 +143,7 @@ public class KnowledgeBaseController {
      * <p>对 content_tokens IS NULL 的 document_chunk 用 jieba 补分词回填，
      * 异步分批（每 200 条）执行，接口立即返回；不重复索引已有 tokens 的行。</p>
      */
+    @PreAuthorize("hasAuthority('knowledge:ops')")
     @PostMapping("/reindex-tokens")
     public R<Map<String, Object>> reindexTokens() {
         boolean alreadyRunning = chunkTokenReindexService.isRunning();
@@ -165,6 +167,7 @@ public class KnowledgeBaseController {
      *
      * <p>targetModelId 规范与向量行 model_id 一致：provider:{id}（库级绑定）。</p>
      */
+    @PreAuthorize("hasAuthority('knowledge:ops')")
     @PostMapping("/libraries/{kbId}/reembed")
     public R<Map<String, Object>> reembedLibrary(@PathVariable String kbId) {
         com.gewu.module.knowledge.entity.KnowledgeLibrary lib =
@@ -196,6 +199,7 @@ public class KnowledgeBaseController {
     /**
      * V2.15.0 R4/T2.4：重嵌入进度查询（各模型向量行数，进度可查承诺的观测面）。
      */
+    @PreAuthorize("hasAuthority('knowledge:ops')")
     @GetMapping("/libraries/{kbId}/reembed/progress")
     public R<List<Map<String, Object>>> reembedProgress(@PathVariable String kbId) {
         return R.success(reEmbeddingService.progress(kbId));

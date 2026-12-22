@@ -17,6 +17,7 @@ import com.gewu.module.workflow.service.WorkflowRuntimeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -147,12 +148,14 @@ public class WorkflowController {
     // ===== 定义管理（V2.22.0 R-A TA3：定义迁库后补齐 CRUD；ADMIN 权限由 SecurityConfig /api/workflow/definitions/** 收口） =====
 
     /** 定义行列表（管理面：含禁用行与 version/creator 元数据） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
     @GetMapping("/definitions")
     public R<?> definitionRows() {
         return R.success(definitionService.listRows());
     }
 
     /** 新建/更新定义（body 为完整 WorkflowGraph JSON；id 以 JSON 内为准） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
     @PostMapping("/definitions")
     public R<WorkflowGraph> saveDefinition(@RequestBody String graphJson) {
         String operator = String.valueOf(usageQuotaService.resolveCurrentUserId());
@@ -160,6 +163,7 @@ public class WorkflowController {
     }
 
     /** 删除定义（有运行历史禁删 409，审计留档保护） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
     @DeleteMapping("/definitions/{id}")
     public R<Void> deleteDefinition(@PathVariable String id) {
         definitionService.delete(id);
@@ -167,6 +171,7 @@ public class WorkflowController {
     }
 
     /** 启用/禁用定义（删除的替代出口：保留定义与历史） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
     @PutMapping("/definitions/{id}/enabled/{enabled}")
     public R<Void> setDefinitionEnabled(@PathVariable String id, @PathVariable int enabled) {
         if (enabled != 0 && enabled != 1) {

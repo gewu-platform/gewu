@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
@@ -61,6 +62,7 @@ public class AgentToolController {
         return R.success(info);
     }
 
+    @PreAuthorize("hasAuthority('agent:approval:manage')")
     @GetMapping("/approval/pending")
     public R<Map<String, Object>> getPendingApprovals() {
         var pending = agentService.getPendingApprovals();
@@ -70,6 +72,7 @@ public class AgentToolController {
         return R.success(result);
     }
 
+    @PreAuthorize("hasAuthority('agent:approval:manage')")
     @PostMapping("/approval/approve")
     public R<String> approveTool(@RequestBody ApprovalRequest request) {
         if (request == null || request.getToolCallId() == null) {
@@ -78,6 +81,7 @@ public class AgentToolController {
         return R.success(agentService.approveAndExecute(request.getToolCallId()));
     }
 
+    @PreAuthorize("hasAuthority('agent:approval:manage')")
     @PostMapping("/approval/reject")
     public R<String> rejectTool(@RequestBody ApprovalRequest request) {
         if (request == null || request.getToolCallId() == null) {

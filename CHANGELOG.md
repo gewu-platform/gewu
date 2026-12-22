@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v2.22.0] - 2026-12-22（开发中：R-A 批次）
+## [v2.22.0] - 2026-12-22（开发中：R-A + R-B 批次）
 
 ### Added
 - **前置 A：工作流定义迁库（V2.22.0 R-A，enterprise 分支拉出前的结构改造）**：
@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 定义 CRUD 端点（TA3）：GET/POST/DELETE /api/workflow/definitions、PUT /{id}/enabled/{0|1}（**仅 ADMIN**，SecurityConfig 收口 /api/workflow/definitions/**）
   - TA4 引用语义：有运行历史（workflow_runtime 引用）的定义禁删（409），无历史物理删除；启停为删除替代出口
   - 测试：新增 WorkflowDefinitionRegistryTest 8 用例（快照语义/非法行跳过/禁用不加载/禁删保护/写后重建）；全量回归 480 全绿（原基线 472 + 8）
+### Added（R-B 批次，前置 B：权限点化）
+- **权限点注册表（V2.22.0 R-B，arch-01 第二步提前）**：新表 sys_permission + sys_role_permission（迁移 V24 + init.sql 双轨；settings:manage / agent:definitions:manage / agent:approval:manage / knowledge:ops / evals:manage / trace:view / schedules:manage / workflow:definitions:manage 8 个种子权限点，ADMIN 角色授全部——行为零变化）
+- @EnableMethodSecurity + @PreAuthorize("hasAuthority('key')") 收编既有 ADMIN 端点：10 个纯管理控制器类级注解（settings 系全部 / AgentDefinition / Evals / Trace / Schedule / PluginRegistry）+ 方法级（AgentToolController 三个审批端点 / KnowledgeBaseController 三运维端点 / WorkflowController 四个定义管理端点）
+- CustomUserDetailsService 增加权限点 authority（ADMIN = 全部；其余按用户→角色→权限点；查询失败降级仅角色授权不阻断认证）
+- 启动自检 PermissionRegistrySelfCheck：扫描全部 @RestController 的 @PreAuthorize key，未注册即 fail-fast（启动失败并提示缺哪几个 key）
+- TB3 accessCodes 透出：/api/auth/me 与登录响应 data.user.accessCodes（ADMIN = 全部），新增 PermissionService；UserInfoView 新增 accessCodes 字段
+- 测试：CustomUserDetailsServiceRbacTest +3 用例（ADMIN 全量权限点 / 普通用户按角色链 / 权限点查询失败降级）；全量回归 484 全绿（原 481 + 3）
+
 ## [v2.21.4] - 2026-12-22
 
 ### Changed

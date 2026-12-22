@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import java.util.UUID;
  * (verb, path) 与原实现逐一对应，前端无感知。</p>
  */
 @Slf4j
+@PreAuthorize("hasAuthority('agent:definitions:manage')")
 @RestController
 @RequestMapping("/api/agent")
 @RequiredArgsConstructor
