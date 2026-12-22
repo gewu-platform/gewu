@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.21.3] - 2026-12-22
+
+### Fixed
+- **CI 修复（Trivy 门禁红，run #50989801566）：tomcat 10.1.59 → 10.1.62**——GHSA-hjgg-fgrg-v37h（Apache Tomcat RewriteValve [F]/[G]/[R] 规则匹配不终止处理，CRITICAL，2026-12-15 后新披露）影响区间 [10.1.20, 10.1.62)；maven central 已发布 10.1.62（maven-metadata 直查确认）。触发机制：V2.21.2 收口后 Trivy 聚合 DB 更新曝光新 CVE，docs-only 提交也触发全仓 fs 扫描。全量回归 472 全绿（JDK 17）。
 ## [v2.21.2] - 2026-12-18
 
 ### Changed

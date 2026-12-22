@@ -38,8 +38,8 @@
     <bcprov-jdk18on.version>1.87</bcprov-jdk18on.version>
     <!-- V2.21.2：netty 覆盖（CVE-2026-75595 修复于 4.1.137.Final） -->
     <netty.version>4.1.137.Final</netty.version>
-    <!-- V2.21.2：tomcat 覆盖（CVE-2026-55276 修复于 10.1.56） -->
-    <tomcat.version>10.1.59</tomcat.version>
+    <!-- V2.21.2：tomcat 覆盖（CVE-2026-55276 修复于 10.1.56）；V2.21.3：GHSA-hjgg-fgrg-v37h（RewriteValve CRITICAL）修复于 10.1.62 -->
+    <tomcat.version>10.1.62</tomcat.version>
     <!-- V2.21.2：jackson 覆盖（CVE-2026-89407 修复于 2.21.7） -->
     <jackson-bom.version>2.21.7</jackson-bom.version>
     <!-- V2.21.2：guava 覆盖（CVE-2026-102554 修复于 33.7.2，minio 传递） -->
