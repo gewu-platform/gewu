@@ -57,6 +57,17 @@
         GROUP BY TO_CHAR(create_time, 'YYYY-MM-DD') ORDER BY groupKey
     </select>
 
+    <!-- V2.22.0 TC1：本人口径按日用量 -->
+    <select id="usageByDayForUser" resultType="com.gewu.module.monitor.dto.UsageReportView">
+        SELECT TO_CHAR(create_time, 'YYYY-MM-DD') AS groupKey, COUNT(*) AS callCount,
+               COALESCE(SUM(prompt_tokens), 0) AS inputTokens,
+               COALESCE(SUM(completion_tokens), 0) AS outputTokens,
+               COALESCE(SUM(total_tokens), 0) AS totalTokens,
+               COALESCE(SUM(cost), 0) AS totalCost
+        FROM llm_call_log WHERE user_id = #{userId} AND create_time &gt;= #{start} AND create_time &lt; #{end}
+        GROUP BY TO_CHAR(create_time, 'YYYY-MM-DD') ORDER BY groupKey
+    </select>
+
     <!-- T6 用量报表：按用户聚合（llm_call_log.user_id，null 归为未知） -->
     <select id="usageByUser" resultType="com.gewu.module.monitor.dto.UsageReportView">
         SELECT COALESCE(CAST(user_id AS VARCHAR), 'unknown') AS groupKey,

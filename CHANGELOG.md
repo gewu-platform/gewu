@@ -51,6 +51,13 @@ tag `pre-antd4-upgrade`（antd v4 升级前）；P2-b 拆分前另打 tag
 - CustomUserDetailsService 增加权限点 authority（ADMIN = 全部；其余按用户→角色→权限点；查询失败降级仅角色授权不阻断认证）
 - 启动自检 PermissionRegistrySelfCheck：扫描全部 @RestController 的 @PreAuthorize key，未注册即 fail-fast（启动失败并提示缺哪几个 key）
 - TB3 accessCodes 透出：/api/auth/me 与登录响应 data.user.accessCodes（ADMIN = 全部），新增 PermissionService；UserInfoView 新增 accessCodes 字段
+- TB4 越权矩阵补齐（V2.17.3 第二批剩余，2026-12-23 并入）：AgentDefinition / AgentTool / McpServer / PluginRegistry / ToolRisk / AuditLog / LlmProvider / Schedule / SkillLibrary 9 控制器 @WebMvcTest + @EnableMethodSecurity 切片测试（权限点 200 / 缺权限点 403 / 匿名 401）；**新增 SecurityExceptionHandlerAdvice：@PreAuthorize 拒绝的 AccessDeniedException 显式映射 403**（修复方法级拒绝落入全局兑底 500 的语义降级——URL 前缀时代拒绝发生在过滤器层）；gewu-web pom 增 spring-security-test（test）；Authz 套件 50 用例全绿
+### Added（R-C 前端三小件，随本版发版）
+- **TC1 个人中心实页**：前端新增 ProfileView 替换 PlaceholderView（路由 /profile）；后端新增 GET /api/monitor/usage/self（本人口径按日用量 + 当日配额快照，服务端强制 userId=自己）；**数据面修复：/api/monitor/usage/report view=day 原为全平台聚合且对普通用户开放——非 ADMIN 强制本人口径**
+- **TC2 路由权限收敛**：前端路由守卫单点化——requiresPermission meta + authStore.hasPermission(accessCodes)，替代手写 isAdmin；store 补 accessCodes/hasPermission（旧 admin 字段回退保留，兼容存量登录态）
+- **TC3 监控入口收敛**：非 ADMIN 隐藏 /monitor 导航入口，MonitorView 管理员区块（stats 卡片/24h 分布/模型排行）按 isAdmin 条件渲染且不发起请求，消除「可见但 403」
+- 前端清理：PlaceholderView 删除（被 ProfileView 替代）
+- 测试：全量回归 **511 全绿**（原 484 + TB4 新增）
 - 测试：CustomUserDetailsServiceRbacTest +3 用例（ADMIN 全量权限点 / 普通用户按角色链 / 权限点查询失败降级）；全量回归 484 全绿（原 481 + 3）
 
 ## [v2.21.4] - 2026-12-22

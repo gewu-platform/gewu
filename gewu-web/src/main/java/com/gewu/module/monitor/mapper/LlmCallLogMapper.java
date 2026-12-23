@@ -47,6 +47,9 @@ public interface LlmCallLogMapper extends BaseMapper<LlmCallLog> {
     /** T6 用量报表：按用户聚合（llm_call_log.user_id，null 归为未知） */
     List<UsageReportView> usageByUser(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
+    /** V2.22.0 TC1：本人口径按日用量（user_id 强制过滤） */
+    List<UsageReportView> usageByDayForUser(@Param("userId") Long userId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     /** T6 用量报表：按 Agent 聚合 */
     List<UsageReportView> usageByAgent(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 

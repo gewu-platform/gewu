@@ -88,10 +88,37 @@ public class LlmMonitorController {
     public R<java.util.List<UsageReportView>> usageReport(
             @RequestParam(defaultValue = "day") String view,
             @RequestParam(required = false) Integer days) {
+        boolean admin = usageQuotaService.isCurrentUserAdmin();
+        // P0/sec-07：view=user（跨用户聚合）与 view=agent（跨 Agent 聚合）仅 ADMIN
         if (!"day".equals(view)) {
             requireAdmin();
         }
+        // V2.22.0 TC1 数据面修复：view=day 原为全平台聚合且对普通用户开放——非 ADMIN 强制本人口径
+        if (!admin) {
+            Long userId = usageQuotaService.resolveCurrentUserId();
+            if (userId == null) {
+                throw new com.gewu.common.BizException(403, "未登录或无法识别用户");
+            }
+            return R.success(usageReportService.selfUsage(userId, days));
+        }
         return R.success(usageReportService.report(view, days));
+    }
+
+    /**
+     * V2.22.0 TC1：个人中心本人口径用量（按日 + 当日配额快照）。
+     * 服务端强制 userId=自己（sec-07 同款），无跨用户聚合。
+     */
+    @GetMapping("/usage/self")
+    public R<java.util.Map<String, Object>> usageSelf(
+            @RequestParam(defaultValue = "30") Integer days) {
+        Long userId = usageQuotaService.resolveCurrentUserId();
+        if (userId == null) {
+            throw new com.gewu.common.BizException(403, "未登录或无法识别用户");
+        }
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("days", usageReportService.selfUsage(userId, days));
+        data.put("quota", usageQuotaService.quotaSnapshot(userId));
+        return R.success(data);
     }
 
     /** P0/sec-07：非 ADMIN 抛 403 */

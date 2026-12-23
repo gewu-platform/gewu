@@ -33,6 +33,24 @@ public class UsageQuotaService {
     /** U4：当日配额计数键（复用 RedisCacheService.KEY_QUOTA_PREFIX） */
     private static final String QUOTA_KEY_PREFIX = RedisCacheService.KEY_QUOTA_PREFIX;
 
+    /** V2.22.0 TC1：当日配额快照（本人口径；enabled=false 时 limit/remaining 为 null） */
+    public java.util.Map<String, Object> quotaSnapshot(Long userId) {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("enabled", enabled);
+        if (userId != null) {
+            Long used = llmCallLogMapper.sumUserTokensOfDay(userId, LocalDate.now().atStartOfDay());
+            long usedTokens = used != null ? used : 0;
+            m.put("todayUsed", usedTokens);
+            m.put("dailyLimit", enabled ? dailyTokenLimit : null);
+            m.put("remaining", enabled ? Math.max(0, dailyTokenLimit - usedTokens) : null);
+        } else {
+            m.put("todayUsed", 0);
+            m.put("dailyLimit", null);
+            m.put("remaining", null);
+        }
+        return m;
+    }
+
     /** 是否启用配额：GEWU_QUOTA_ENABLED / gewu.quota.enabled，默认 false */
     @Value("${gewu.quota.enabled:false}")
     private boolean enabled;

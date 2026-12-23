@@ -276,7 +276,8 @@
 | GET | `/stats` | 今日统计（调用数/token/费用/均延/错误率）。P0/sec-07：仅 ADMIN |
 | POST | `/logs` | 调用日志分页（body: page/size/modelName/status/startDate/endDate）。P0/sec-07：ADMIN 全量；普通用户服务端强制 `userId=自己`（防横向读取他人记录） |
 | GET | `/models` | 模型使用排行（今日）。P0/sec-07：仅 ADMIN |
-| GET | `/usage/report?view=&days=` | **T6 用量报表**：view=`day|user|agent`，days 默认 7 上限 90。P0/sec-07：`view=user|agent`（跨用户/跨 Agent 聚合）仅 ADMIN，`view=day` 所有登录用户可用 |
+| GET | `/usage/report?view=&days=` | **T6 用量报表**：view=`day|user|agent`，days 默认 7 上限 90。P0/sec-07：`view=user|agent`（跨用户/跨 Agent 聚合）仅 ADMIN，`view=day` 非 ADMIN 强制本人口径（V2.22.0 TC1 数据面修复，原为全平台聚合仅 ADMIN） |
+| GET | ``/usage/self?days=`` | **V2.22.0 TC1：本人口径用量**（个人中心）：按日用量 + 当日配额快照（enabled/dailyLimit/todayUsed/remaining）；服务端强制 ``userId=自己``（sec-07 同款），无跨用户聚合；days 上限 90 |
 
 `usage/report` 返回 `UsageReportView[]`：`groupKey`（日期/userId/templateName）、`label`（用户名，可空）、`callCount`、`inputTokens`、`outputTokens`、`totalTokens`、`totalCost`。数据源 `llm_call_log` 单表聚合；`template_name` 语义：`agent:{agentId}` / `agent-smart` / 其他为普通 chat。
 
