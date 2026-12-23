@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.22.1] - 2026-12-23
+
+### Changed（仅前端 gewu-web；UI 升级 P0/P1/P2-a + 两轮走查修复）
+- **设计令牌扩充**：:root 新增字阶 --text-2xs~2xl、动效刻度 --dur-1/2/3 + --ease-standard/spring、--z-*、--space-10/12；265 处字号 px 同值 token 化（视觉零变化）
+- **按钮归一**：新增 components/ui/GButton（5 变体×4 尺寸，统一四态+loading）；27+ 自定义按钮类迁移收敛（净 -185 行），图标小钮/页签/卡片钮待后续 GIconBtn/GTab
+- **antd v3.2.20 → v4.2.6**：main.js 样式入口 antd.css → reset.css；ConfigProvider theme token 与 :root 同源（#3370FF 等）+ 暗色 darkAlgorithm 替代手写 .ant-* 覆盖
+- **a11y**：头部命中区 ≥44px、密集行内 ≥24px、用户下拉 role/Esc 回焦、10 处图标按钮补 aria-label
+- **硬编码色清零**：audit A1-A9 全部归入令牌（含“假 token” fallback 恒生效的三件套）
+- **空态归一**：新增 components/ui/GEmpty，PromptView 率先接入
+- **动效体系**：引入 motion-v 2.15.0，品牌向微动效三处落地（ChatView 欢迎区竹芽入场/GEmpty 图标/ApprovalCard 滑入）；prefers-reduced-motion 双保险
+- **知识库 IA**：新增库一级卡片视图（340px 卡片、描述全展示、文档数拉取），点击进库内三 Tab，返回钮回列表
+- **智能模式 kb 交互改库级**：前端从文档级 knowledgeDocumentIds 切换到后端 V2.14.0 已有的 knowledgeBaseIds（多库，默认全库；未选=不传=不检索）；文档清单仅保留溯源卡名解析
+- **设置分区独立页**：9 分区 v-if 单页切换（providers 归入模型设置页）
+- **会话名显示**：设置页压缩提示改显会话 remark/title（原硬切 sessionId 前 8 位）
+
+### Fixed
+- 建库弹窗崩溃链（三连）：Modal.confirm content 回调 React 写法误用（形参 h 遮蔽渲染函数）+ 缺 import h + i18n 缺键 knowledge.msgs.ok
+- AgentView 弹窗蒙层误用品牌蓝 45% → var(--overlay) 中性遮罩
+- .ctx-ring-btn 样式体在命中区改造中丢失 → 恢复（裸按钮 UA 样式白盒）
+- i18n 双语种清除 50 处 emoji 装饰前缀（brand-spec 红线）；审计导航图标补齐；memory/audit 表格补基础样式（此前裸 HTML 表）
+- 路由 /models 双重定义沿用未动（待 P2-b 拆分时处理）
+
+### 回滚点
+tag `pre-antd4-upgrade`（antd v4 升级前）；P2-b 拆分前另打 tag
+
 ## [v2.22.0] - 2026-12-22（开发中：R-A + R-B 批次）
 
 ### Added
