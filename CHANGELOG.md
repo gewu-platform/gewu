@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 回滚点
 tag `pre-antd4-upgrade`（antd v4 升级前）；P2-b 拆分前另打 tag
 
+### Refactored（P2-b，2026-12-23 晚）
+- SettingsView 2218 行单文件→169 行外壳 + components/settings/Section* ×8（账户/模型/聊天/数据/插件/技能/记忆/审计），分区样式抽 views/settings/settings.css 全局复用；进入分区按需加载数据
+- ChatView 2222→1955 行：会话侧栏抽为 components/chat/SessionSidebar.vue（列表/分组/重命名/派生/删除）；消息流与输入区仍留在 ChatView（耦合流式状态，待后续拆分）
+- 版本 tag：v2.22.1 已打（pre-antd4-upgrade 已删除）
+
 ## [v2.22.0] - 2026-12-22（开发中：R-A + R-B 批次）
 
 ### Added

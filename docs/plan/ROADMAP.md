@@ -50,7 +50,7 @@
 | **V2.21.0** | 沙箱与治理收尾：C1.1 适配器×2 + C2.2 审计核验+密码变更补审计 + CVSS≥9 阻断 + C2.3 审计查询界面 | 🟡 P1 | — | ✅ 2026-12-16 发布（v2.21.0）；12-18 追加 CVE 清零六轮升级 + Trivy 门禁转绿（基线 472 全绿） |
 | **V2.21.2** | 依赖扫描主门禁切 Trivy（聚合 DB 静态分发）；dependency-check 降级可选深查（标注限流） | 🟡 P1 | — | ✅ 已发布（tag v2.21.2，CI #202 绿） |
 | **V2.22.0** | 企业化前置结构改造（develop 线）：工作流定义迁库 + 权限点化提前（arch-01 第二步）+ 前端体验三小件 + ADMIN 域越权矩阵补齐 | 🟡 P1 | 4~5.5 天 | 📝 已立项（2026-12-22，`V2.22.0-PLAN.md`）；V3.0.0 前置 A/B/C，完成后即具备拉 `enterprise` 分支条件 |
-| **V2.22.1** | 仅前端 UI 升级：令牌扩充+字阶 token 化、GButton/GEmpty 归一、antd v3→v4+主题算法、a11y、硬编码色清零、motion-v 微动效、知识库 IA 卡片化、智能模式 kb 库级检索（切 knowledgeBaseIds）、设置分区独立页 + 两轮走查修复 | 🟡 P1 | — | ✅ 2026-12-23 完成（develop，tag 回滚点 pre-antd4-upgrade）；P2-b ChatView/SettingsView 拆分待视觉走查后实施 |
+| **V2.22.1** | 仅前端 UI 升级：令牌扩充+字阶 token 化、GButton/GEmpty 归一、antd v3→v4+主题算法、a11y、硬编码色清零、motion-v 微动效、知识库 IA 卡片化、智能模式 kb 库级检索（切 knowledgeBaseIds）、设置分区独立页 + 两轮走查修复 + P2-b 拆分（Settings 8 分区组件 / Chat 侧栏组件） | 🟡 P1 | — | ✅ 2026-12-23 完成（develop，tag v2.22.1）；ChatView 消息流/输入区待后续拆分 |
 | **V3.0.0** | 企业化：多租户、用户体系与计量计费 | 🔴 P0 | — | 🚧 已立项 + 2026-12-22 增补修订（R9 授权治理 / R4.4 / R5.4 / R3.6 ACL + 分支时序，见 `V3.0.0-PLAN.md`）；enterprise 分支未拉出，前置批次入 V2.22.0 |
 
 > 能力评估基准：`docs/ai-agent-platform-industry-standard.md`（行业标准 8 域 + 成熟度 L1~L5 + 格物对照）。格物当前 L3 治理型，V3.0.0 目标 L4 企业型；该文档行业标准部分通用不变，对照部分随版本更新。
