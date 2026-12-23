@@ -35,7 +35,7 @@ tag `pre-antd4-upgrade`（antd v4 升级前）；P2-b 拆分前另打 tag
 - ChatView 2222→1955 行：会话侧栏抽为 components/chat/SessionSidebar.vue（列表/分组/重命名/派生/删除）；消息流与输入区仍留在 ChatView（耦合流式状态，待后续拆分）
 - 版本 tag：v2.22.1 已打（pre-antd4-upgrade 已删除）
 
-## [v2.22.0] - 2026-12-22（开发中：R-A + R-B 批次）
+## [v2.22.0] - 2026-12-23（企业化前置结构改造：R-A 迁库 + R-B 权限点化 + TB4 越权矩阵 + R-C 前端三小件）
 
 ### Added
 - **前置 A：工作流定义迁库（V2.22.0 R-A，enterprise 分支拉出前的结构改造）**：
