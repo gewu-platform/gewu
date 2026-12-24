@@ -22,3 +22,10 @@ CVE-2026-108106
 # 不一致（同库双记录错乱，1.1.10.9 为最新已无更新版）；DB 修正后删除。
 # 加入：2026-12-18 复评：2027-03
 CVE-2026-93451
+
+# CVE-2026-59313 — Spring Framework SSE stream corruption（functional web framework 触发条件）。
+# Spring 官方定级 LOW（CVSS 实际向量 AV:N/AC:H/PR:L/UI:R/S:U/C:N/I:L/A:N），NVD Secondary 分 9.8 系误标。
+# 格物不满足触发条件：SSE 走 SseEmitter（Spring MVC 注解式），非 RouterFunction/ServerResponse.sse()；
+# 且流式消息为结构化 JSON 帧。修复版 6.2.20 仅 Enterprise Support（OSS 只发 7.0.9），Spring 7 升级时随迁清零。
+# 加入：2026-12-24 复评：随 Spring 7 升级
+CVE-2026-59313
