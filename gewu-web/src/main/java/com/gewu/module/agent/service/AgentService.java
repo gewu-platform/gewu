@@ -435,6 +435,23 @@ public class AgentService implements SubAgentRunner {
                                                 List<Long> knowledgeDocumentIds,
                                                 List<String> knowledgeBaseIds,
                                                 Integer ragTopK) {
+        return chatStream(userMessage, systemPrompt, modelId, agentId, sessionId, userId,
+                knowledgeDocumentIds, knowledgeBaseIds, null, null, ragTopK);
+    }
+
+    /**
+     * V2.22.1：附件支持（图片 + 文档）——普通模式同款语义：
+     * 文档经注入（含扫描件页图降级），图片走多模态 UserMessage（vision capability 校验）。
+     * 11 参全量签名；9 参重载保持旧行为零改变（附件 null）。
+     */
+    public Flux<AgentStreamResponse> chatStream(String userMessage, String systemPrompt,
+                                                String modelId, String agentId,
+                                                String sessionId, Long userId,
+                                                List<Long> knowledgeDocumentIds,
+                                                List<String> knowledgeBaseIds,
+                                                List<String> imageKeys,
+                                                List<String> fileKeys,
+                                                Integer ragTopK) {
         String targetModel = resolveModel(modelId);
 
         // V2.12.0 R2/T2.0：轮次 runId——每条 assistant 回答生成唯一 UUID，
@@ -543,10 +560,37 @@ public class AgentService implements SubAgentRunner {
         bindingTrace.put("knowledgeScope", scopeTrace);
         bindingTrace.put("skillIds", agentSkillIds == null ? List.of() : agentSkillIds);
 
+        String docSystemContext = null;
+        java.util.List<String> effectiveImageKeys = new ArrayList<>(imageKeys == null ? List.of() : imageKeys);
+        String effectiveUserMessage = userMessage;
+        boolean hasImages = !effectiveImageKeys.isEmpty();
+        // V2.22.1：文档附件注入（文本上下文 + 扫描件页图降级 + 失败 disposition；普通模式同款语义）
+        if (fileKeys != null && !fileKeys.isEmpty()) {
+            var docAttach = conversationService.buildDocumentAttachments(fileKeys);
+            if (docAttach.context() != null) {
+                docSystemContext = docAttach.context();
+            }
+            // 扫描件页图并入 vision 链路
+            effectiveImageKeys.addAll(docAttach.pageImageKeys());
+        }
+        // V2.22.1：vision capability 校验（对齐 ChatController.assertImageCapability——
+        // 非视觉模型收到图片（含扫描件页图）时给可读提示，而非晦涩的 provider 报错）
+        if (hasImages) {
+            LangChain4jConfig.ModelConfig mcfg = langChain4jConfig.getModels().get(targetModel);
+            if (mcfg != null && !mcfg.supportsImage()) {
+                return Flux.error(new IllegalArgumentException(
+                        "当前模型「" + targetModel + "」不支持图片输入（附件含图片或扫描件 PDF），请切换到视觉模型"));
+            }
+        }
+
+        final String docSystemContextFinal = docSystemContext;
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
             // V2.17.x/M-7：标记 run 进行中（会话新消息改走 steering 通道而非并发新 run）
             final boolean steeringSession = sessionId != null && !sessionId.isBlank();
+            if (docSystemContextFinal != null) {
+                messages.add(SystemMessage.from(docSystemContextFinal));
+            }
             if (steeringSession) {
                 steeringChannel.markInFlight(sessionId);
             }
@@ -758,7 +802,32 @@ public class AgentService implements SubAgentRunner {
                     }
                 }
             }
-            messages.add(UserMessage.from(userMessage));
+
+
+            if (hasImages) {
+                // 多模态 UserMessage（与 ConversationService.buildUserMessage 同构：base64 ImageContent）
+                java.util.List<dev.langchain4j.data.message.Content> contents = new ArrayList<>();
+                contents.add(dev.langchain4j.data.message.TextContent.from(userMessage));
+                int attached = 0;
+                for (String imgKey : effectiveImageKeys) {
+                    if (imgKey == null || imgKey.isBlank()) {
+                        continue;
+                    }
+                    try (var in = fileStorage.get(imgKey)) {
+                        byte[] bytes = in.readAllBytes();
+                        String mime = com.gewu.module.chat.service.ConversationService.mimeTypeOf(imgKey);
+                        contents.add(dev.langchain4j.data.message.ImageContent.from(
+                                java.util.Base64.getEncoder().encodeToString(bytes), mime));
+                        attached++;
+                    } catch (Exception e) {
+                        log.warn("图片附件读取失败（已跳过）：key={}, err={}", imgKey, e.getMessage());
+                    }
+                }
+                log.info("[Agent 多模态] 本次请求携带图片 {} / {} 张", attached, effectiveImageKeys.size());
+                messages.add(UserMessage.from(contents));
+            } else {
+                messages.add(UserMessage.from(effectiveUserMessage));
+            }
 
             // 会话模式：用户消息先落库（历史不含当前消息，对齐 ConversationService 顺序）
             if (sessionMode) {
@@ -1388,6 +1457,7 @@ public class AgentService implements SubAgentRunner {
      */
     /** V2.16.0：标题升级编排（agent → chat 单向依赖无环；Consumer 解耦方案弃用，直接注入更直白） */
     private final com.gewu.module.chat.service.ConversationService conversationService;
+    private final com.gewu.infrastructure.storage.FileStorage fileStorage;
 
     /** V2.17.x/M-7：steering 注入通道（会话进行中 run 的新消息注入） */
     private final com.gewu.module.agent.steering.SteeringChannel steeringChannel;

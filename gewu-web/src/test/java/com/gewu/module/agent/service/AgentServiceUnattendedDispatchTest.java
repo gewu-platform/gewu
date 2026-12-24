@@ -77,6 +77,7 @@ class AgentServiceUnattendedDispatchTest {
                 mock(SkillLibraryService.class),
                 mock(com.gewu.infrastructure.pii.PiiRedactionService.class),
                 mock(com.gewu.module.chat.service.ConversationService.class),
+                mock(com.gewu.infrastructure.storage.FileStorage.class),
                 new com.gewu.module.agent.steering.SteeringChannel(),
                 mock(com.gewu.module.knowledge.service.QueryExpansionService.class));
         // init() 构造审批协调器（restorePending 走 mock executionService，默认返回 0）

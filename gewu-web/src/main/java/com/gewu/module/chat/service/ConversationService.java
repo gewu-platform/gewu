@@ -235,7 +235,7 @@ public class ConversationService {
     }
 
     /** 由 object key 推导 MIME（仅覆盖白名单内的图片类型） */
-    static String mimeTypeOf(String key) {
+    public static String mimeTypeOf(String key) {
         String lower = key.toLowerCase(java.util.Locale.ROOT);
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".webp")) return "image/webp";
@@ -266,11 +266,11 @@ public class ConversationService {
      * @param pageImageKeys 扫描件 PDF 页图 object keys（并入多模态 imageKeys 链路）
      * @param failed        解析失败/被跳过的文档描述（用户可见的 disposition）
      */
-    record DocAttachmentInjection(String context, java.util.List<String> pageImageKeys,
+    public record DocAttachmentInjection(String context, java.util.List<String> pageImageKeys,
                                   java.util.List<String> failed) {
     }
 
-    DocAttachmentInjection buildDocumentAttachments(java.util.List<String> fileKeys) {
+    public DocAttachmentInjection buildDocumentAttachments(java.util.List<String> fileKeys) {
         if (fileKeys == null || fileKeys.isEmpty()) {
             return new DocAttachmentInjection(null, java.util.List.of(), java.util.List.of());
         }
@@ -361,7 +361,7 @@ public class ConversationService {
     }
 
     /** 从 object key 取文件名（末段）用于展示与扩展名判定 */
-    static String fileNameOf(String key) {
+    public static String fileNameOf(String key) {
         if (key == null) {
             return "";
         }

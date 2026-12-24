@@ -34,6 +34,10 @@ public class AgentChatRequest {
 
     /** V2.14.0：知识库业务键列表（可多选；"default" 即默认库；空 = 不注入） */
     private java.util.List<String> knowledgeBaseIds;
+    /** V2.22.1：图片 object key 列表（vision 模型，多模态注入） */
+    private java.util.List<String> imageKeys;
+    /** V2.22.1：文档 object key 列表（解析后注入上下文，扫描件降级为页图） */
+    private java.util.List<String> fileKeys;
 
     /** RAG 检索条数（P8b 可选，默认 4） */
     private Integer ragTopK;
