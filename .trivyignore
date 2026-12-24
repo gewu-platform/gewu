@@ -29,3 +29,24 @@ CVE-2026-93451
 # 且流式消息为结构化 JSON 帧。修复版 6.2.20 仅 Enterprise Support（OSS 只发 7.0.9），Spring 7 升级时随迁清零。
 # 加入：2026-12-24 复评：随 Spring 7 升级
 CVE-2026-59313
+
+# CVE-2026-47893 — Spring WebFlux WebSocket 握手异常 reason 含请求头（信息泄露 LOW）。
+# 格物无 WebFlux/WebSocket（SSE 走注解式 SseEmitter），不可达。修复版 6.2.20 仅企业订阅，随 Spring 7 升级清零。
+# 加入：2026-12-24 复评：随 Spring 7 升级
+CVE-2026-47893
+# CVE-2026-59282 — Spring 数据绑定 DoS（自增长 List 属性路径）。官方定级 MEDIUM。
+# 格物不满足触发条件：DTO 均为标准 ArrayList（get 越界抛 IndexOutOfBounds），无自增长 List 实现。
+# 修复版 6.2.20 仅企业订阅，随 Spring 7 升级清零。
+# 加入：2026-12-24 复评：随 Spring 7 升级
+CVE-2026-59282
+# CVE-2026-59414 — Spring Boot EndpointRequest/PathRequest 尾斜杠路径匹配错位（CRITICAL 授权绕过）。
+# 格物不满足触发条件：SecurityConfig 全部使用 requestMatchers(String) Ant 风格字面量（显式 permitAll/hasRole），
+# 未使用 EndpointRequest.toAnyEndpoint()/PathRequest.toStaticResources()；且该漏洞属 Spring Boot 侧，
+# 格物 Boot 3.5.16 在受影响区间但未用受影响 API。修复版 3.5.18 仅企业订阅，随 Boot 4 升级清零。
+# 加入：2026-12-24 复评：随 Spring Boot 4 升级
+CVE-2026-59414
+# CVE-2026-93452 — snappy-java Snappy.compress(ByteBuffer) 堆外缓冲溢出（HIGH）。
+# 格物：代码零引用 Snappy（grep 0 处），仅传递依赖（ iceberg/parquet 系）且运行路径不触发 compress(ByteBuffer)；
+# 实际安装 1.1.10.9 高于 DB 记录 fixed=1.1.10.8（与 93451 同款 DB 数据错乱，且 93451 已豁免同库同因）。
+# 加入：2026-12-24 复评：随 DB 修正或传递依赖升级
+CVE-2026-93452
