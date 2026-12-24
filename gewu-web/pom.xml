@@ -36,6 +36,10 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
         <!-- V2.2.0 A2：可观测性——actuator 健康/指标端点 + micrometer 指标注册 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
