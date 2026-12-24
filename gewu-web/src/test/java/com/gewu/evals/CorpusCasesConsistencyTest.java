@@ -39,7 +39,11 @@ class CorpusCasesConsistencyTest {
     private static final Path CASES_FILE = EVALS_DIR.resolve("cases").resolve("retrieval-cases.json");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final DocumentParseService PARSE_SERVICE = new DocumentParseService();
+    private static final DocumentParseService PARSE_SERVICE = new DocumentParseService(
+            List.of(new com.gewu.module.knowledge.service.extractor.PdfTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.DocxTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.PlainTextExtractor()),
+            new com.gewu.module.knowledge.service.extractor.PdfTextExtractor());
 
     private static JsonNode casesRoot;
     private static final Map<String, String> corpusChunkDigests = new LinkedHashMap<>();

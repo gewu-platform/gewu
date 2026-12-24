@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - i18n 双语种清除 50 处 emoji 装饰前缀（brand-spec 红线）；审计导航图标补齐；memory/audit 表格补基础样式（此前裸 HTML 表）
 - 路由 /models 双重定义沿用未动（待 P2-b 拆分时处理）
 
+### Added（对话附件深化，2026-12-24）
+- **P0 前端接线**：ChatView 上传分流图片/文档（pdf/docx/txt/md/csv）——文档走 `/chat/upload` document 分支回填 fileKeys；待发送文档 chips + 用户气泡文档标注；智能模式附件不进上下文（显式提示）
+- **P1 解析强化**：注入预算 `chat.attachment.max-inject-chars`、扫描件阈值 `chat.attachment.min-pdf-text-chars`、页图上限 `chat.attachment.scan-pdf-max-pages` 运营可配；**扫描件 PDF 降级**（文本不足 → PDFBox 页图 → vision 链路）；解析失败/截断显式 disposition 上报（不再静默丢弃）
+- **P2 抽取插件接口**：DocumentTextExtractor 接口 + DocumentParseLimits（Spring Bean 自动注册、按扩展名路由），内置 PDF/DOCX/PlainText(csv) 三实现迁出 DocumentParseService——新格式只需新增 Bean
+- 测试：ConversationServiceDocumentTest 9 用例（含扫描件降级）、全量回归 512 全绿
+
 ### 回滚点
 tag `pre-antd4-upgrade`（antd v4 升级前）；P2-b 拆分前另打 tag
 

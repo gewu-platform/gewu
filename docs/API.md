@@ -59,11 +59,11 @@
 | DELETE | `/session/{id}` | 删除会话（**级联删除其全部派生子会话与子消息**，V2.8.1；子会话无子级，单层遍历） |
 | POST | `/session/{id}/clear` | 清空历史 |
 | POST | `/message` | 同步对话（P0/sec-01：携带 `sessionId` 时强制归属校验，非 owner/admin 返回 403） |
-| POST | `/upload` | 上传对话附件（multipart: file，≤10MB）。按扩展名分流：图片（jpg/jpeg/png/webp/gif）→ 返回预签名 URL；文档（pdf/docx/txt/md）→ 返回 { key, url, name } |
+| POST | `/upload` | 上传对话附件（multipart: file，≤10MB）。按扩展名分流：图片（jpg/jpeg/png/webp/gif）→ 返回预签名 URL；文档（pdf/docx/txt/md/csv）→ 返回 { key, url, name } |
 | POST | `/message/stream` | 流式发送聊天消息（SSE）；V2.13.2 配套：请求体可携带 `clientMsgId`（前端自动生成 UUID）——服务端 2 分钟窗口内同 ID 重复请求拒收（幂等去重，防外部重放双写 user 消息），未携带则放行（向后兼容） | 流式对话（SSE） |
 > **多模态与文档附件（V2.5.0 M1/M2）**：`/message` 与 `/message/stream` 接受三种附件字段——
 > `imageKeys`（图片 object key，后端读字节转 base64 入模；云端无法访问自部署 MinIO，故不能传 URL）、
-> `fileKeys`（文档 object key，后端抽取全文作为上下文注入，不进向量库、不产生知识库文档）、
+> `fileKeys`（文档 object key，后端抽取全文作为上下文注入，不进向量库、不产生知识库文档；V2.22.1 P1：注入预算 `chat.attachment.max-inject-chars` 可配，扫描件 PDF（文本 < `chat.attachment.min-pdf-text-chars`）自动渲染页图走 vision 链路，失败附件在上下文中显式标注）、
 > `imageUrls`（仅前端展示用，不入模型）。
 > 发送图片要求当前模型 `capability=multimodal`，否则返回 400 并附可读提示。
 | POST | `/mode` | 切换会话模式 |

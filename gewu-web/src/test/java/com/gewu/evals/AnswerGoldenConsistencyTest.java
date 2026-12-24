@@ -51,7 +51,11 @@ class AnswerGoldenConsistencyTest {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 corpusTexts.put(file.getFileName().toString(), text);
                 // R1 语料硬约束复核：单 chunk（答要要点可推导性锚定在整篇语料上）
-                var chunks = new com.gewu.module.knowledge.service.DocumentParseService()
+                var chunks = new com.gewu.module.knowledge.service.DocumentParseService(
+                        java.util.List.of(new com.gewu.module.knowledge.service.extractor.PdfTextExtractor(),
+                            new com.gewu.module.knowledge.service.extractor.DocxTextExtractor(),
+                            new com.gewu.module.knowledge.service.extractor.PlainTextExtractor()),
+                        new com.gewu.module.knowledge.service.extractor.PdfTextExtractor())
                         .chunkText(text, Files.size(file));
                 assertThat(chunks).as("语料 %s 应保持单 chunk（R1 硬约束）", file.getFileName())
                         .hasSize(1);

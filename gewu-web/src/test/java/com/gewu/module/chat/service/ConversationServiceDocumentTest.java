@@ -3,6 +3,7 @@ package com.gewu.module.chat.service;
 import com.gewu.client.LangChain4jConfig;
 import com.gewu.infrastructure.storage.FileStorage;
 import com.gewu.module.knowledge.service.DocumentParseService;
+import com.gewu.module.knowledge.service.extractor.PdfTextExtractor;
 import com.gewu.module.monitor.service.LlmMonitorService;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +13,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +25,7 @@ import static org.mockito.Mockito.when;
  *
  * 验证点：无文档返回 null、单文档注入含文件名与正文、体积预算截断、
  * 读取失败降级不抛出、空 key 跳过、文件名提取。
+ * V2.22.1 P1 增补：失败 disposition 显式上报、扫描件 PDF 页图降级。
  */
 class ConversationServiceDocumentTest {
 
@@ -33,7 +38,17 @@ class ConversationServiceDocumentTest {
                 mock(LlmMonitorService.class),
                 mock(com.gewu.module.chat.service.StreamProgressService.class),
                 storage,
-                parser);
+                parser,
+                chatAttachmentService());
+    }
+
+    /** P1：预算/阈值 mock（默认值口径） */
+    private ChatAttachmentService chatAttachmentService() {
+        ChatAttachmentService svc = mock(ChatAttachmentService.class);
+        lenient().when(svc.configuredMaxInjectChars()).thenReturn(20000);
+        lenient().when(svc.minPdfTextChars()).thenReturn(200);
+        lenient().when(svc.scanPdfMaxPages()).thenReturn(6);
+        return svc;
     }
 
     @Test
@@ -67,7 +82,7 @@ class ConversationServiceDocumentTest {
         when(storage.get(anyString())).thenReturn(
                 new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8)));
         // 每个文档都给超长文本，总额超过预算
-        String huge = "A".repeat(ChatAttachmentService.maxInjectChars());
+        String huge = "A".repeat(20000);
         when(parser.extractText(anyString(), any())).thenReturn(huge);
 
         ConversationService svc = newService(storage, parser);
@@ -80,19 +95,22 @@ class ConversationServiceDocumentTest {
     }
 
     @Test
-    void 读取失败降级不抛异常() {
+    void 读取失败降级不抛异常且显式上报() {
         FileStorage storage = mock(FileStorage.class);
         DocumentParseService parser = mock(DocumentParseService.class);
         when(storage.get(anyString())).thenThrow(
                 new FileStorage.StorageException("not found", new RuntimeException("NoSuchKey")));
 
         ConversationService svc = newService(storage, parser);
-        // 单文档失败 → 无有效文档 → 返回 null，且不抛出
-        assertThat(svc.buildDocumentContext(List.of("k/missing.pdf"))).isNull();
+        // P1 disposition：失败不再静默丢弃，注入块显式告知模型（非 null）
+        String ctx = svc.buildDocumentContext(List.of("k/missing.pdf"));
+        assertThat(ctx).isNotNull();
+        assertThat(ctx).contains("未能解析");
+        assertThat(ctx).contains("missing.pdf");
     }
 
     @Test
-    void 解析结果为空则跳过() throws Exception {
+    void 解析结果为空则显式上报() throws Exception {
         FileStorage storage = mock(FileStorage.class);
         DocumentParseService parser = mock(DocumentParseService.class);
         when(storage.get(anyString())).thenReturn(
@@ -100,7 +118,10 @@ class ConversationServiceDocumentTest {
         when(parser.extractText(anyString(), any())).thenReturn("   ");  // 纯空白
 
         ConversationService svc = newService(storage, parser);
-        assertThat(svc.buildDocumentContext(List.of("k/empty.txt"))).isNull();
+        String ctx = svc.buildDocumentContext(List.of("k/empty.txt"));
+        assertThat(ctx).isNotNull();
+        assertThat(ctx).contains("未能解析");
+        assertThat(ctx).contains("empty.txt");
     }
 
     @Test
@@ -129,6 +150,31 @@ class ConversationServiceDocumentTest {
     void 文档注入上限可被引用() {
         assertThat(ChatAttachmentService.maxInjectChars()).isEqualTo(20000);
         assertThat(ChatAttachmentService.allowedDocExtensions())
-                .containsExactly("docx", "md", "pdf", "txt");
+                .containsExactly("csv", "docx", "md", "pdf", "txt");
+    }
+
+    @Test
+    void 扫描件pdf页图降级() throws Exception {
+        FileStorage storage = mock(FileStorage.class);
+        DocumentParseService parser = mock(DocumentParseService.class);
+        // 文本为空（扫描件）
+        when(parser.extractText(anyString(), any())).thenReturn("");
+        // 页图渲染返回 1 页
+        when(parser.renderPdfPagesAsBase64Png(any(), anyInt())).thenReturn(List.of(
+                new PdfTextExtractor.PdfPageImage(1,
+                        java.util.Base64.getEncoder().encodeToString("png".getBytes()))));
+        // 页图上传成功
+        lenient().when(storage.put(anyString(), any(), org.mockito.ArgumentMatchers.anyLong(), anyString()))
+                .thenReturn("chat/files/test.png");
+        // 第二次 get（页图渲染入参）返回流
+        when(storage.get(anyString())).thenReturn(
+                new ByteArrayInputStream("pdf".getBytes(StandardCharsets.UTF_8)));
+
+        ConversationService svc = newService(storage, parser);
+        var result = svc.buildDocumentAttachments(List.of("k/scan.pdf"));
+
+        assertThat(result.pageImageKeys()).hasSize(1);
+        assertThat(result.pageImageKeys().get(0)).endsWith("-p1.png");
+        assertThat(result.context()).contains("扫描件").contains("scan.pdf");
     }
 }

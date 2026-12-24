@@ -12,7 +12,11 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class DocumentChunkingTest {
 
-    private final DocumentParseService service = new DocumentParseService();
+    private final DocumentParseService service = new DocumentParseService(
+            List.of(new com.gewu.module.knowledge.service.extractor.PdfTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.DocxTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.PlainTextExtractor()),
+            new com.gewu.module.knowledge.service.extractor.PdfTextExtractor());
 
     static boolean isTableRowStatic(String line) {
         String t = line.strip();

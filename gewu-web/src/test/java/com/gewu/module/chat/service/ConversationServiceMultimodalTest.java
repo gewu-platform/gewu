@@ -30,7 +30,16 @@ class ConversationServiceMultimodalTest {
                 mock(LlmMonitorService.class),
                 mock(com.gewu.module.chat.service.StreamProgressService.class),
                 storage,
-                mock(com.gewu.module.knowledge.service.DocumentParseService.class));
+                mock(com.gewu.module.knowledge.service.DocumentParseService.class),
+                chatAttachmentService());
+    }
+
+    private ChatAttachmentService chatAttachmentService() {
+        ChatAttachmentService svc = org.mockito.Mockito.mock(ChatAttachmentService.class);
+        org.mockito.Mockito.lenient().when(svc.configuredMaxInjectChars()).thenReturn(20000);
+        org.mockito.Mockito.lenient().when(svc.minPdfTextChars()).thenReturn(200);
+        org.mockito.Mockito.lenient().when(svc.scanPdfMaxPages()).thenReturn(6);
+        return svc;
     }
 
     @Test

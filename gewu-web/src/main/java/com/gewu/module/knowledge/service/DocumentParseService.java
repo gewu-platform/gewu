@@ -1,30 +1,37 @@
 package com.gewu.module.knowledge.service;
 
+import com.gewu.module.knowledge.service.extractor.PdfTextExtractor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
-import org.apache.poi.xwpf.usermodel.XWPFDocument;
-import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 文档解析服务
+ * 文档解析服务（V2.22.1 P2 插件化：抽取逻辑迁至 DocumentTextExtractor 实现，本类做路由）
  *
- * 支持 PDF / DOCX / TXT / MD 四种格式；
- * 切片策略：按段落聚合 + 动态 chunk size（大文件大块省 API，小文件小块提精度）+ 10% 重叠
+ * 支持 PDF / DOCX / TXT / MD / CSV（内置实现见 service.extractor 包；
+ * 新格式只需新增 DocumentTextExtractor Bean，无需改本类）；
+ * 切片策略：按段落聚合 + 动态 chunk size + 10% 重叠
  */
 @Slf4j
 @Service
 public class DocumentParseService {
+
+    /** 抽取器路由表：Spring 自动收集全部 DocumentTextExtractor Bean（含后续插件实现） */
+    private final List<DocumentTextExtractor> extractors;
+    private final PdfTextExtractor pdfTextExtractor;
+
+    public DocumentParseService(List<DocumentTextExtractor> extractors, PdfTextExtractor pdfTextExtractor) {
+        this.extractors = extractors.stream()
+                .sorted(java.util.Comparator.comparingInt(DocumentTextExtractor::order))
+                .toList();
+        this.pdfTextExtractor = pdfTextExtractor;
+    }
 
     /**
      * 根据文件大小动态计算 chunk size（字符数），平衡语义完整性与 API 调用量。
@@ -61,9 +68,6 @@ public class DocumentParseService {
      *   <li>纯文本/MD：全量读内存前先限长（读入后检查，超限截断并告警）</li>
      * </ul>
      */
-    private static final int MAX_PDF_PAGES = 500;
-    private static final int MAX_TEXT_CHARS = 5_000_000; // 解压后纯文本 ≤ 5M 字符（约 10MB UTF-8）
-    private static final long MAX_STREAM_BYTES = 60L * 1024 * 1024; // 明文流读入硬上限 60MB
 
     public String extractText(Path filePath) throws IOException {
         return extractText(filePath.toString(), Files.newInputStream(filePath));
@@ -75,14 +79,24 @@ public class DocumentParseService {
      */
     public String extractText(String fileName, InputStream in) throws IOException {
         String ext = getFileExtension(fileName).toLowerCase();
+        DocumentParseLimits limits = DocumentParseLimits.ingestion();
         try (in) {
-            return switch (ext) {
-                case "pdf" -> extractFromPdf(in);
-                case "docx" -> extractFromDocx(in);
-                case "txt", "md" -> extractFromPlainText(in);
-                default -> throw new IllegalArgumentException("Unsupported file type: " + ext);
-            };
+            for (DocumentTextExtractor extractor : extractors) {
+                if (extractor.extensions().contains(ext)) {
+                    return extractor.extract(fileName, in, limits);
+                }
+            }
+            throw new IllegalArgumentException("Unsupported file type: " + ext);
         }
+    }
+
+    /**
+     * V2.22.1 P1 扫描件降级：把 PDF 页面渲染为 PNG（base64）交由视觉模型。
+     * 触发条件由调用方判定（文本 < minPdfTextChars）。
+     */
+    public List<PdfTextExtractor.PdfPageImage> renderPdfPagesAsBase64Png(InputStream in, int maxPages)
+            throws IOException {
+        return pdfTextExtractor.renderPagesAsBase64Png(in, maxPages);
     }
 
     public List<String> chunkText(String text, long fileSize) {
@@ -222,57 +236,7 @@ public class DocumentParseService {
         return result;
     }
 
-    private String extractFromPdf(InputStream is) throws IOException {
-        byte[] pdfBytes = is.readAllBytes();
-        try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
-            // V2.17.2/A2：页数上限（zip 炸弹防护——PDF 压缩容器解压后可放大于数十倍）
-            if (doc.getNumberOfPages() > MAX_PDF_PAGES) {
-                throw new IllegalArgumentException("PDF 页数超限（" + doc.getNumberOfPages() + " > "
-                        + MAX_PDF_PAGES + "），拒绝解析");
-            }
-            PDFTextStripper stripper = new PDFTextStripper();
-            return stripper.getText(doc);
-        }
-    }
-
-    private String extractFromDocx(InputStream is) throws IOException {
-        try (XWPFDocument doc = new XWPFDocument(is)) {
-            StringBuilder sb = new StringBuilder();
-            for (XWPFParagraph p : doc.getParagraphs()) {
-                sb.append(p.getText()).append("\n");
-                // V2.17.2/A2：DOCX 解压后文本上限（逐段累积检查，超限拒绝）
-                if (sb.length() > MAX_TEXT_CHARS) {
-                    throw new IllegalArgumentException("DOCX 解压后文本超限（> " + MAX_TEXT_CHARS
-                            + " 字符），拒绝解析");
-                }
-            }
-            return sb.toString();
-        }
-    }
-
-    private String extractFromPlainText(InputStream is) throws IOException {
-        // V2.17.2/A2：明文流读入硬上限（配合 multipart 50MB，双保险防超长行/异常流）
-        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-        byte[] chunk = new byte[8192];
-        int n;
-        long total = 0;
-        while ((n = is.read(chunk)) != -1) {
-            total += n;
-            if (total > MAX_STREAM_BYTES) {
-                throw new IllegalArgumentException("文本文件超限（> " + MAX_STREAM_BYTES / 1024 / 1024
-                        + "MB），拒绝解析");
-            }
-            buf.write(chunk, 0, n);
-        }
-        String text = buf.toString(StandardCharsets.UTF_8);
-        if (text.length() > MAX_TEXT_CHARS) {
-            log.warn("[A2] 纯文本超长（{} 字符），截断至 {}", text.length(), MAX_TEXT_CHARS);
-            text = text.substring(0, MAX_TEXT_CHARS);
-        }
-        return text;
-    }
-
-    private String getFileExtension(String fileName) {
+                private String getFileExtension(String fileName) {
         if (fileName == null) return "";
         int dot = fileName.lastIndexOf('.');
         return dot > 0 ? fileName.substring(dot + 1) : "";

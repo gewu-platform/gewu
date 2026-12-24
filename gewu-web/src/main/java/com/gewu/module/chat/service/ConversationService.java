@@ -47,6 +47,9 @@ public class ConversationService {
     private final FileStorage fileStorage;
     /** V2.5.0 M2：文档文本抽取（复用知识库解析器，不新建重复实现） */
     private final DocumentParseService documentParseService;
+
+    /** V2.22.1 P1：附件预算/扫描件降级配置（chat.attachment.*，运营可配） */
+    private final ChatAttachmentService chatAttachmentService;
     /** V2.16.0 T2：会话标题异步生成（@Resource by-name 注入 memoryExecutor；轻量池，失败静默） */
     @jakarta.annotation.Resource
     private java.util.concurrent.Executor memoryExecutor;
@@ -253,39 +256,108 @@ public class ConversationService {
      * @return 注入块（无有效文档时返回 null）
      */
     String buildDocumentContext(java.util.List<String> fileKeys) {
+        return buildDocumentAttachments(fileKeys).context();
+    }
+
+    /**
+     * V2.22.1 P1：文档附件注入结果——文本上下文 + 扫描件页图 keys + 解析失败清单（disposition）。
+     *
+     * @param context       注入块（可为 null）
+     * @param pageImageKeys 扫描件 PDF 页图 object keys（并入多模态 imageKeys 链路）
+     * @param failed        解析失败/被跳过的文档描述（用户可见的 disposition）
+     */
+    record DocAttachmentInjection(String context, java.util.List<String> pageImageKeys,
+                                  java.util.List<String> failed) {
+    }
+
+    DocAttachmentInjection buildDocumentAttachments(java.util.List<String> fileKeys) {
         if (fileKeys == null || fileKeys.isEmpty()) {
-            return null;
+            return new DocAttachmentInjection(null, java.util.List.of(), java.util.List.of());
         }
         StringBuilder sb = new StringBuilder();
-        int budget = ChatAttachmentService.maxInjectChars();
+        int budget = chatAttachmentService.configuredMaxInjectChars();
         int included = 0;
+        java.util.List<String> pageImageKeys = new java.util.ArrayList<>();
+        java.util.List<String> failed = new java.util.ArrayList<>();
+        java.util.List<String> scanNotes = new java.util.ArrayList<>();
 
         for (String key : fileKeys) {
             if (!StringUtils.hasText(key) || budget <= 0) {
                 continue;
             }
+            String fileName = fileNameOf(key);
             try (var in = fileStorage.get(key)) {
-                String text = documentParseService.extractText(fileNameOf(key), in);
-                if (text == null || text.isBlank()) {
+                String text = documentParseService.extractText(fileName, in);
+                boolean scannedPdf = false;
+                // P1 扫描件降级：PDF 文本不足（< minPdfTextChars）→ 页图走 vision 链路
+                if (fileName.toLowerCase().endsWith(".pdf")
+                        && (text == null || text.isBlank()
+                            || text.length() < chatAttachmentService.minPdfTextChars())) {
+                    try (var pdfIn = fileStorage.get(key)) {
+                        var pages = documentParseService.renderPdfPagesAsBase64Png(
+                                pdfIn, chatAttachmentService.scanPdfMaxPages());
+                        for (var page : pages) {
+                            String pngKey = "chat/files/" + java.time.LocalDate.now()
+                                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                                    + "/" + java.util.UUID.randomUUID() + "-p" + page.page() + ".png";
+                            byte[] png = java.util.Base64.getDecoder().decode(page.pngBase64());
+                            fileStorage.put(pngKey,
+                                    new java.io.ByteArrayInputStream(png), (long) png.length, "image/png");
+                            pageImageKeys.add(pngKey);
+                        }
+                        scannedPdf = !pages.isEmpty();
+                    } catch (Exception pe) {
+                        log.warn("扫描件页图渲染失败（跳过）：key={}, err={}", key, pe.getMessage());
+                    }
+                }
+                if ((text == null || text.isBlank()) && !scannedPdf) {
                     log.warn("文档解析结果为空（已跳过）：key={}", key);
+                    failed.add(fileName + (fileName.toLowerCase().endsWith(".pdf")
+                            ? "（解析结果为空——可能是扫描件，页图渲染失败）"
+                            : "（解析结果为空）"));
                     continue;
                 }
-                String trimmed = text.length() > budget ? text.substring(0, budget) : text;
-                sb.append("\n--- 附件：").append(fileNameOf(key)).append(" ---\n")
-                  .append(trimmed).append('\n');
-                budget -= trimmed.length();
-                included++;
-                log.info("文档附件已注入：key={}, chars={}, 剩余预算={}", key, trimmed.length(), budget);
+                if (text != null && !text.isBlank()) {
+                    String trimmed = text.length() > budget ? text.substring(0, budget) : text;
+                    String truncated = text.length() > budget ? "，文本已截断" : "";
+                    sb.append("\n--- 附件：").append(fileName).append(truncated).append(" ---\n")
+                      .append(trimmed).append('\n');
+                    budget -= trimmed.length();
+                    included++;
+                    log.info("文档附件已注入：key={}, chars={}, 剩余预算={}", key, trimmed.length(), budget);
+                }
+                if (scannedPdf) {
+                    // P1：扫描件提示独立于文本块（included=0 时也要可见）
+                    scanNotes.add("[附件 " + fileName
+                            + " 为扫描件：文本不足，已将 " + pageImageKeys.size()
+                            + " 页渲染为图片供视觉模型阅读]");
+                }
             } catch (Exception e) {
-                // 单片失败不阻断对话（与图片附件、RAG 检索的降级口径一致）
+                // 单片失败不阻断对话（与图片附件、RAG 检索的降级口径一致），但显式上报
                 log.warn("文档附件读取/解析失败（已跳过）：key={}, err={}", key, e.getMessage());
+                failed.add(fileName + "（解析失败：" + e.getMessage() + "）");
             }
         }
 
-        if (included == 0) {
-            return null;
+        if (included == 0 && pageImageKeys.isEmpty() && failed.isEmpty() && scanNotes.isEmpty()) {
+            return new DocAttachmentInjection(null, java.util.List.of(), java.util.List.of());
         }
-        return "以下是用户本次随对话上传的文档内容（仅供参考，不要虚构未提及的内容）：\n" + sb;
+        StringBuilder head = new StringBuilder();
+        if (included > 0) {
+            head.append("以下是用户本次随对话上传的文档内容（仅供参考，不要虚构未提及的内容）：\n").append(sb);
+        }
+        for (String note : scanNotes) {
+            head.append("\n").append(note).append('\n');
+        }
+        // P1 disposition：解析失败清单显式告知模型与用户
+        if (!failed.isEmpty()) {
+            head.append("\n[注意] 以下附件未能解析，请在回复中告知用户：\n");
+            for (String f : failed) {
+                head.append("- ").append(f).append('\n');
+            }
+        }
+        return new DocAttachmentInjection(head.isEmpty() ? null : head.toString(),
+                java.util.List.copyOf(pageImageKeys), java.util.List.copyOf(failed));
     }
 
     /** 从 object key 取文件名（末段）用于展示与扩展名判定 */
@@ -382,14 +454,17 @@ public class ConversationService {
             messages.add(0, SystemMessage.from(systemPrompt));
         }
 
-        // V2.5.0 M2：文档附件文本注入（在用户消息之前，作为参考上下文）
-        String docContext = buildDocumentContext(fileKeys);
-        if (docContext != null) {
-            messages.add(SystemMessage.from(docContext));
+        // V2.22.1 P1：文档附件注入（文本上下文 + 扫描件页图 + 失败 disposition）
+        var docAttach = buildDocumentAttachments(fileKeys);
+        if (docAttach.context() != null) {
+            messages.add(SystemMessage.from(docAttach.context()));
         }
+        // P1 扫描件页图并入多模态 imageKeys 链路（模型需 vision 能力；capability 校验仍在入口层）
+        java.util.List<String> effectiveImageKeys = new java.util.ArrayList<>(imageKeys == null ? java.util.List.of() : imageKeys);
+        effectiveImageKeys.addAll(docAttach.pageImageKeys());
 
         // 添加用户消息（V2.5.0 M1.2：有图时构造图文混合消息）
-        messages.add(buildUserMessage(message, imageKeys));
+        messages.add(buildUserMessage(message, effectiveImageKeys));
 
         // 调用 AI（LangChain4j ChatModel）
         String replyText;
@@ -464,14 +539,17 @@ public class ConversationService {
             messages.add(0, SystemMessage.from(systemPrompt));
         }
 
-        // V2.5.0 M2：文档附件文本注入（在用户消息之前，作为参考上下文）
-        String docContext = buildDocumentContext(fileKeys);
-        if (docContext != null) {
-            messages.add(SystemMessage.from(docContext));
+        // V2.22.1 P1：文档附件注入（文本上下文 + 扫描件页图 + 失败 disposition）
+        var docAttach = buildDocumentAttachments(fileKeys);
+        if (docAttach.context() != null) {
+            messages.add(SystemMessage.from(docAttach.context()));
         }
+        // P1 扫描件页图并入多模态 imageKeys 链路（模型需 vision 能力；capability 校验仍在入口层）
+        java.util.List<String> effectiveImageKeys = new java.util.ArrayList<>(imageKeys == null ? java.util.List.of() : imageKeys);
+        effectiveImageKeys.addAll(docAttach.pageImageKeys());
 
         // V2.5.0 M1.2：有图时构造图文混合消息
-        messages.add(buildUserMessage(message, imageKeys));
+        messages.add(buildUserMessage(message, effectiveImageKeys));
 
         // V2.13.1 修复：流式入口先落 user（即使 LLM 中断也留痕），完成时 saveExchangeAndStats
         // 只补 assistant + 统计——避免同一次发送写两条 user（刷新后由 1 条变 2 条）

@@ -82,7 +82,11 @@ class RetrievalEvalGateTest {
     private ModelProviderService modelProviderService;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final DocumentParseService PARSE_SERVICE = new DocumentParseService();
+    private static final DocumentParseService PARSE_SERVICE = new DocumentParseService(
+            List.of(new com.gewu.module.knowledge.service.extractor.PdfTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.DocxTextExtractor(),
+                new com.gewu.module.knowledge.service.extractor.PlainTextExtractor()),
+            new com.gewu.module.knowledge.service.extractor.PdfTextExtractor());
 
     /** 显式开关：仅 GEWU_EVALS_ENABLED=true 时执行（默认回归全绿基线不受影响） */
     static boolean evalsExplicitlyEnabled() {

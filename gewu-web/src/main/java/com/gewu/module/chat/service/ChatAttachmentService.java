@@ -32,14 +32,35 @@ public class ChatAttachmentService {
     /** 允许的图片扩展名（M1 只做图片；文件解析属 M2） */
     private static final Set<String> ALLOWED_EXT = Set.of("jpg", "jpeg", "png", "webp", "gif");
 
-    /** V2.5.0 M2：允许的文档扩展名（对话内文件解析） */
-    private static final Set<String> ALLOWED_DOC_EXT = Set.of("pdf", "docx", "txt", "md");
+    /** V2.5.0 M2：允许的文档扩展名（对话内文件解析；V2.22.1 P2：+csv 明文） */
+    private static final Set<String> ALLOWED_DOC_EXT = Set.of("pdf", "docx", "txt", "md", "csv");
 
     /** 单文件上限 10MB */
     private static final long MAX_SIZE_BYTES = 10L * 1024 * 1024;
 
-    /** 文档文本注入上限（字符）：避免单份 PDF 撑爆上下文窗口 */
-    private static final int MAX_INJECT_CHARS = 20000;
+    /** 文档文本注入上限（字符）：避免单份 PDF 撑爆上下文窗口。V2.22.1 P1：运营可配 */
+    @org.springframework.beans.factory.annotation.Value("${chat.attachment.max-inject-chars:20000}")
+    private int configuredMaxInjectChars;
+
+    /** P1 扫描件判定阈值：PDF 文本低于该字符数视为扫描件（页图降级） */
+    @org.springframework.beans.factory.annotation.Value("${chat.attachment.min-pdf-text-chars:200}")
+    private int minPdfTextChars;
+
+    /** P1 扫描件页图上限（每份文档渲染页数） */
+    @org.springframework.beans.factory.annotation.Value("${chat.attachment.scan-pdf-max-pages:6}")
+    private int scanPdfMaxPages;
+
+    public int configuredMaxInjectChars() {
+        return configuredMaxInjectChars;
+    }
+
+    public int minPdfTextChars() {
+        return minPdfTextChars;
+    }
+
+    public int scanPdfMaxPages() {
+        return scanPdfMaxPages;
+    }
 
     private final FileStorage fileStorage;
 
@@ -159,7 +180,7 @@ public class ChatAttachmentService {
 
     /** V2.5.0 M2：文档文本注入上限（字符） */
     public static int maxInjectChars() {
-        return MAX_INJECT_CHARS;
+        return 20000; // 兼容旧引用（ ConversationService 已改用 configuredMaxInjectChars()）
     }
 
     /** V2.5.0 M2：允许的文档扩展名 */
