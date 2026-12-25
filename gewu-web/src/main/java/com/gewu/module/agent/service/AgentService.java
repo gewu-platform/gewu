@@ -865,9 +865,11 @@ public class AgentService implements SubAgentRunner {
             // 会话模式：用户消息先落库（历史不含当前消息，对齐 ConversationService 顺序）
             if (sessionMode) {
                 try {
+                    // V2.22.2：docNames 落库（刷新后用户气泡附件 chips 可见）
                     chatMessageService.saveMessage(sessionId, "user", userMessage, "text", null,
                             targetModel, userMessage.length() / 4, 0, null,
-                            UUID.randomUUID().toString(), userId);
+                            UUID.randomUUID().toString(), userId, null, null,
+                            com.gewu.module.chat.service.ConversationService.docNamesOf(fileKeys));
                 } catch (Exception e) {
                     log.warn("用户消息落库失败（继续执行）：{}", e.getMessage());
                 }

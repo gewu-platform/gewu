@@ -59,6 +59,19 @@ public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessa
                                    String imageUrls, String model, Integer inputTokens,
                                    Integer outputTokens, String finishReason, String requestId, Long userId,
                                    String toolCalls, String evidence) {
+        return saveMessage(sessionId, role, content, contentType, imageUrls, model, inputTokens,
+                outputTokens, finishReason, requestId, userId, toolCalls, evidence, null);
+    }
+
+    /**
+     * V2.22.2：保存消息（文档附件名持久化）——user 落库时写入 doc_names jsonb，
+     * 历史消息刷新后用户气泡仍显示文档 chips（对齐 openclaw 附件可见性）。
+     */
+    @Transactional
+    public ChatMessage saveMessage(String sessionId, String role, String content, String contentType,
+                                   String imageUrls, String model, Integer inputTokens,
+                                   Integer outputTokens, String finishReason, String requestId, Long userId,
+                                   String toolCalls, String evidence, java.util.List<String> docNames) {
         ChatMessage message = new ChatMessage();
         message.setSessionId(sessionId);
         message.setUserId(userId);
@@ -73,6 +86,14 @@ public class ChatMessageService extends ServiceImpl<ChatMessageMapper, ChatMessa
         message.setRequestId(requestId);
         message.setToolCalls(toolCalls);
         message.setEvidence(evidence);
+        // V2.22.2：文档附件名 jsonb 落库（null = 无附件）
+        if (docNames != null && !docNames.isEmpty()) {
+            try {
+                message.setDocNames(objectMapper.writeValueAsString(docNames));
+            } catch (Exception e) {
+                log.warn("docNames 序列化失败（跳过）：{}", e.getMessage());
+            }
+        }
         // create_time 由数据库 DEFAULT CURRENT_TIMESTAMP 维护
 
         chatMessageMapper.insert(message);

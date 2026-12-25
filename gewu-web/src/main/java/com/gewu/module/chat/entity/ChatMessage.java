@@ -61,6 +61,13 @@ public class ChatMessage implements Serializable {
     private String imageUrls;
 
     /**
+     * V2.22.2：文档附件名列表（JSONB 数组，与 imageUrls 同构）——
+     * 历史消息刷新后用户气泡仍显示文档 chips
+     */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String docNames;
+
+    /**
      * 使用的模型 - 响应时使用的 AI 模型
      */
     private String model;

@@ -372,6 +372,18 @@ public class ConversationService {
     }
 
     /**
+     * V2.22.2：fileKeys → 原始文件名列表（用户消息 doc_names 落库用）。
+     * key 末段即上传时保留的原始文件名（ChatAttachmentService 上传时以原名建 key）。
+     */
+    public static java.util.List<String> docNamesOf(java.util.List<String> fileKeys) {
+        if (fileKeys == null || fileKeys.isEmpty()) {
+            return null;
+        }
+        return fileKeys.stream().map(ConversationService::fileNameOf)
+                .filter(n -> n != null && !n.isBlank()).collect(java.util.stream.Collectors.toList());
+    }
+
+    /**
      * 图片 object key 列表 → JSON 数组字符串（存入 chat_message.image_urls 列）。
      *
      * <p>该列是历史遗留命名（原名 image_urls），V2.5.0 起存 object key 而非 URL；
