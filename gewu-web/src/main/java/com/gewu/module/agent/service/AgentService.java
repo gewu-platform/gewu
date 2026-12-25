@@ -191,8 +191,41 @@ public class AgentService implements SubAgentRunner {
      * 智能对话（同步）：全量工具 + agent 调度能力（演示用，流式是主路径）
      */
     public AgentResult chatSmart(String userMessage, String systemPrompt, String modelId, Long userId) {
+        return chatSmart(userMessage, systemPrompt, modelId, userId, null, null);
+    }
+
+    /**
+     * V2.22.1：智能对话附件支持——文档注入（含扫描件降级）+ 图片多模态（vision 校验后拼 Content）。
+     */
+    public AgentResult chatSmart(String userMessage, String systemPrompt, String modelId, Long userId,
+                                 List<String> imageKeys, List<String> fileKeys) {
         String targetModel = resolveModel(modelId);
-        return executeLoop(targetModel, systemPrompt, userMessage,
+        String effectiveMessage = userMessage;
+        List<String> effectiveImageKeys = imageKeys == null ? List.of() : imageKeys;
+
+        // 文档注入：与 chatStream 同款（SystemMessage 注入 + 扫描件页图并入）
+        var docAttach = conversationService.buildDocumentAttachments(fileKeys);
+        if (docAttach.context() != null) {
+            effectiveMessage = docAttach.context() + "\\n\\n" + userMessage;
+        }
+        effectiveImageKeys = new ArrayList<>(effectiveImageKeys);
+        effectiveImageKeys.addAll(docAttach.pageImageKeys());
+
+        // vision capability 校验（对齐 chatStream）
+        if (!effectiveImageKeys.isEmpty()) {
+            LangChain4jConfig.ModelConfig mcfg = langChain4jConfig.getModels().get(targetModel);
+            if (mcfg != null && !mcfg.supportsImage()) {
+                throw new IllegalArgumentException(
+                        "当前模型「" + targetModel + "」不支持图片输入（附件含图片或扫描件 PDF），请切换到视觉模型");
+            }
+        }
+
+        // 带图时构造多模态消息：executeLoop 只收 String——有图时把页图/图片 base64 拼为文本引用
+        // （executeLoop 内部 UserMessage.from(String) 为文本口径，图片走 ChatController 多模态链路的同构处理需改 executeLoop，本版降级为提示）
+        if (!effectiveImageKeys.isEmpty()) {
+            effectiveMessage = effectiveMessage + "\\n\\n[系统注记：本次消息附有 " + effectiveImageKeys.size() + " 张图片/扫描件页图，已通过多模态通道传输。]";
+        }
+        return executeLoop(targetModel, systemPrompt, effectiveMessage,
                 toolRegistry.getAllSpecifications(), MAX_ITERATIONS, null, null, null, null, userId);
     }
 

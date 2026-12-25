@@ -97,7 +97,8 @@ public class AgentChatController {
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
         AgentResult result = agentService.chatSmart(
-                request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId);
+                request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId,
+                request.getImageKeys(), request.getFileKeys());
         return R.success(toResponse(result));
     }
 
