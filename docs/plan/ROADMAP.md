@@ -314,6 +314,9 @@ MCP 桥接工具默认风险级为 `EXTERNAL` → **逐次调用返回"暂无沙
 | n8n 引入定位（整体替换引擎 vs 混合 vs 静默后台） | 2026-12-25 老板提议 + 官方 License FAQ 核验（docs.n8n.io/n8n-community-license） | ✅ **a 方案立项 V2.23.0（N 组）**：管理员侧静默后台，workflow 新增 N8nTriggerNode 调用 | 行业实证：Dify/Coze/FastGPT/Langflow 均自研引擎无内嵌 n8n；SUL 明确禁止「终端用户经 UI/API/MCP/AI Agent 配置工作流」（Enterprise 付费场景）；整体替换不可行。红线：n8n 仅内网绑定、Bot 只触发不配置、不做白标。租户侧建流需求出现 → 届时评估 n8n Enterprise 或保持自研 |
 | 通用 JS 适配器 / C1.4 HTTP 适配器（外部集成自研路由） | 2026-12-16 沙箱收尾遗留未决 | ❌ **决策：关闭**（2026-12-25） | 外部 SaaS 集成路由经 V2.23.0 n8n 连接器（N3）兑现，自研 HTTP 适配器不再单独立项；JS 适配器维持既有沙箱白名单机制 |
 | 约定类记忆自动提取（升级为完整记忆写入管线：origin 闭集 + episodic 收集 + session-kind 门控 + 后台 consolidation + supersession） | 2026-12-25 Werk 借鉴分析 + OpenClaw memory-core 架构核验；老板拍板转正 | ✅ **立项 V2.23.0（MA 组）** | 写路径与回复路径分离、来源门控、防投毒防自循环——OpenClaw 生产验证架构，gewu memory_entry 地基可复用 |
+| queue 多模式（steer/followup/collect/interrupt 四态可配，对标 openclaw followUpMode） | 2026-12-25 对话区交互对标收尾（steer 单模式已落地：生成中可编辑+Enter 注入+停止钮） | ⬜ 挂触发条件 | 单 Web 入口 steer 单模式够用；触发条件：多渠道入口场景立项（IM/钉钉/飞书等消息源并发进同一会话）时随渠道主线一起规划，届时评估 openclaw ComposerQueue 语义 |
+| 消息队列 UI（排队消息可见、Send now / Skipped 标注，对标 openclaw ComposerQueue） | 2026-12-25 对话区交互对标收尾 | ⬜ 挂触发条件 | 依赖 queue 多模式先行；触发条件同上（多渠道入口立项），单会话 Web 场景无排队可见需求 |
+| 工具级中断粒度（中断单个等待中工具、后台进程继续，而非整轮停止） | 2026-12-25 对话区交互对标收尾（当前中断=整轮 run 取消，sink.isCancelled 检查点） | ⬜ 挂触发条件 | 依赖 AgentService 编排执行器改造（工具调用边界可取消），成本高收益窄；触发条件：长任务（如多工具编排/远程沙箱）场景出现「只需停某一步」的真实诉求，或 queue 多模式立项时一并评估 |
 
 ## 四、优先级判定依据（诚实口径）
 
