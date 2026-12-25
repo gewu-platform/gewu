@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v2.22.1] - 2026-12-23
+## [v2.22.2] - 2026-12-25
+
+> 段号校正（2026-12-25 收口）：本段内容原记为 v2.22.1，实际发版 tag 为 **v2.22.2**（2026-12-25 打于 `7da1727`）；v2.22.1 空缺不补——前端 UI 升级线（antd v4 等）随本段一并涵盖。
 
 ### Changed（仅前端 gewu-web；UI 升级 P0/P1/P2-a + 两轮走查修复）
 - **设计令牌扩充**：:root 新增字阶 --text-2xs~2xl、动效刻度 --dur-1/2/3 + --ease-standard/spring、--z-*、--space-10/12；265 处字号 px 同值 token 化（视觉零变化）
