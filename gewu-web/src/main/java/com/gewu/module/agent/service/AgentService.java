@@ -616,6 +616,20 @@ public class AgentService implements SubAgentRunner {
             }
         }
 
+        // V2.22.2：用户消息落库提前到 vision 校验之前——校验拒绝也不丢用户消息与附件
+        // （对齐 openclaw「transcript keeps the complete original request」：失败尝试同样留档）
+        if (sessionId != null && !sessionId.isBlank()) {
+            try {
+                chatMessageService.saveMessage(sessionId, "user", userMessage, "text",
+                        com.gewu.module.chat.service.ConversationService.toJsonArray(imageKeys),
+                        targetModel, userMessage.length() / 4, 0, null,
+                        UUID.randomUUID().toString(), userId, null, null,
+                        com.gewu.module.chat.service.ConversationService.docNamesOf(fileKeys));
+            } catch (Exception e) {
+                log.warn("用户消息落库失败（继续执行）：{}", e.getMessage());
+            }
+        }
+
         final String docSystemContextFinal = docSystemContext;
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
@@ -862,20 +876,7 @@ public class AgentService implements SubAgentRunner {
                 messages.add(UserMessage.from(effectiveUserMessage));
             }
 
-            // 会话模式：用户消息先落库（历史不含当前消息，对齐 ConversationService 顺序）
-            if (sessionMode) {
-                try {
-                    // V2.22.2：docNames + imageKeys 落库（刷新后用户气泡附件 chips/图片缩略图可见；
-                    // 对齐 openclaw「transcript keeps the complete original request」含媒体语义）
-                    chatMessageService.saveMessage(sessionId, "user", userMessage, "text",
-                            com.gewu.module.chat.service.ConversationService.toJsonArray(imageKeys),
-                            targetModel, userMessage.length() / 4, 0, null,
-                            UUID.randomUUID().toString(), userId, null, null,
-                            com.gewu.module.chat.service.ConversationService.docNamesOf(fileKeys));
-                } catch (Exception e) {
-                    log.warn("用户消息落库失败（继续执行）：{}", e.getMessage());
-                }
-            }
+            // 会话模式：用户消息已在 create 外落库（V2.22.2 提前，vision 校验拒绝也留档）
 
             AtomicInteger iteration = new AtomicInteger(0);
             List<String> toolsUsed = new ArrayList<>();
