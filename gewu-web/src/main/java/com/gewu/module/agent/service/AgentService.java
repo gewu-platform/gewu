@@ -606,16 +606,6 @@ public class AgentService implements SubAgentRunner {
             // 扫描件页图并入 vision 链路
             effectiveImageKeys.addAll(docAttach.pageImageKeys());
         }
-        // V2.22.1：vision capability 校验（对齐 ChatController.assertImageCapability——
-        // 非视觉模型收到图片（含扫描件页图）时给可读提示，而非晦涩的 provider 报错）
-        if (hasImages) {
-            LangChain4jConfig.ModelConfig mcfg = langChain4jConfig.getModels().get(targetModel);
-            if (mcfg != null && !mcfg.supportsImage()) {
-                return Flux.error(new IllegalArgumentException(
-                        "当前模型「" + targetModel + "」不支持图片输入（附件含图片或扫描件 PDF），请切换到视觉模型"));
-            }
-        }
-
         // V2.22.2：用户消息落库提前到 vision 校验之前——校验拒绝也不丢用户消息与附件
         // （对齐 openclaw「transcript keeps the complete original request」：失败尝试同样留档）
         if (sessionId != null && !sessionId.isBlank()) {
@@ -627,6 +617,16 @@ public class AgentService implements SubAgentRunner {
                         com.gewu.module.chat.service.ConversationService.docNamesOf(fileKeys));
             } catch (Exception e) {
                 log.warn("用户消息落库失败（继续执行）：{}", e.getMessage());
+            }
+        }
+
+        // V2.22.1：vision capability 校验（对齐 ChatController.assertImageCapability——
+        // 非视觉模型收到图片（含扫描件页图）时给可读提示，而非晦涩的 provider 报错）
+        if (hasImages) {
+            LangChain4jConfig.ModelConfig mcfg = langChain4jConfig.getModels().get(targetModel);
+            if (mcfg != null && !mcfg.supportsImage()) {
+                return Flux.error(new IllegalArgumentException(
+                        "当前模型「" + targetModel + "」不支持图片输入（附件含图片或扫描件 PDF），请切换到视觉模型"));
             }
         }
 
