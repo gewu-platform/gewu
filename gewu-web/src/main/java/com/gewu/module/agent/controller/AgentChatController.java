@@ -192,7 +192,9 @@ public class AgentChatController {
         reactor.core.Disposable disposable = agentService.chatStream(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), request.getAgentId(),
                 request.getSessionId(), currentUserId,
-                request.getKnowledgeDocumentIds(), request.getKnowledgeBaseIds(), request.getRagTopK())
+                request.getKnowledgeDocumentIds(), request.getKnowledgeBaseIds(),
+                // V2.22.2：会话模式附件补齐——/chat/stream 已传（V2.22.1），session 端点漏传导致文档/图片丢失
+                request.getImageKeys(), request.getFileKeys(), request.getRagTopK())
             .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
             .subscribe(
                 event -> {
