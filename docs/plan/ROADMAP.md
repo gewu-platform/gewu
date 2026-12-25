@@ -52,6 +52,7 @@
 | **V2.22.0** | 企业化前置结构改造（develop 线）：工作流定义迁库 + 权限点化提前（arch-01 第二步）+ 前端体验三小件 + ADMIN 域越权矩阵补齐 | 🟡 P1 | 4~5.5 天 | ✅ 已发布（tag v2.22.0，2026-12-23；R-A/R-B/TB4/R-C 全部落地，回归 511 全绿） |
 | **V2.22.2** | 前端 UI 升级（令牌化/GButton/GEmpty/antd v4/a11y/知识库 IA/设置分区独立页）+ 对话附件深化（P0 接线/P1 解析强化/P2 抽取插件接口）+ 智能模式附件补齐与 DB provider baseUrl 修复 | 🟢 P2 | — | ✅ 已发布（tag v2.22.2，2026-12-25 打于 `7da1727`；CHANGELOG 段号已从 v2.22.1 校正对齐；回归 512 全绿；序列 v2.22.1 空缺留痕） |
 | **V2.23.0** | 编排运行时对标升级（OpenClaw 同级/超越：记忆管线 MA / 长线程压缩 CP / 调度语义 SC）+ n8n 管理员侧静默后台（SUL 合规窄定位） | 🟡 P1 | 7.5~10.5 天 | 📝 已立项（2026-12-25，`V2.23.0-PLAN.md`）；前置 = V2.22.0 发版；完成后 develop 拉分支条件不变 |
+| **V2.24.0** | 模型管理能力升级 M1+M2：capabilities 库表化 + vision 校验读 DB + 内置 catalog 预填 + /models 同步 + probe（对标 openclaw Model Hub，方案 ai/gewu/docs/model-hub-plan.md） | 🔴 P0 | 4-6 天 | ✅ 立项 2026-12-25（老板拍板） |
 | **V2.22.1** | 仅前端 UI 升级：令牌扩充+字阶 token 化、GButton/GEmpty 归一、antd v3→v4+主题算法、a11y、硬编码色清零、motion-v 微动效、知识库 IA 卡片化、智能模式 kb 库级检索（切 knowledgeBaseIds）、设置分区独立页 + 两轮走查修复 + P2-b 拆分（Settings 8 分区组件 / Chat 侧栏组件） | 🟡 P1 | — | ✅ 2026-12-23 完成（develop，tag v2.22.1）；ChatView 消息流/输入区待后续拆分 |
 | **V3.0.0** | 企业化：多租户、用户体系与计量计费 | 🔴 P0 | — | 🚧 已立项 + 2026-12-22 增补修订（R9 授权治理 / R4.4 / R5.4 / R3.6 ACL + 分支时序）+ 2026-12-25 追加 R10 多 Agent 协作编排与自主 Bot（见 `V3.0.0-PLAN.md`）；enterprise 分支未拉出，前置批次入 V2.22.0 |
 
