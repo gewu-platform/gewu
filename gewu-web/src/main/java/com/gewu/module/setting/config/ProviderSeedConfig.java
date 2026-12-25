@@ -72,6 +72,9 @@ public class ProviderSeedConfig {
                             ? java.math.BigDecimal.valueOf(mc.getTemperature()) : java.math.BigDecimal.valueOf(0.7));
                     p.setMaxTokens(mc.getMaxTokens());
                     p.setDescription(mc.getDescription() != null ? mc.getDescription() : "yml 导入（首次启动种子）");
+                    // V2.24.0：yml capability → capabilities 落库（multimodal→含 image），保证种子行能力判定走同一路径
+                    p.setCapabilities("multimodal".equalsIgnoreCase(mc.getCapability())
+                            ? "[\"text\",\"image\"]" : "[\"text\"]");
                     p.setIsActive(entry.getKey().equals(active));
                     mapper.insert(p);
                     imported++;

@@ -167,6 +167,8 @@ public class LlmProviderService {
         entity.setTemperature(req.getTemperature());
         entity.setMaxTokens(req.getMaxTokens());
         entity.setDescription(req.getDescription());
+        // V2.24.0 T1.5：capabilities 白名单校验后落库（jsonb 经 typeHandler 写字符串）
+        entity.setCapabilities(serializeCapabilities(req.getCapabilities(), req.getProviderType()));
     }
 
     /**
@@ -186,6 +188,19 @@ public class LlmProviderService {
         }
         if (!StringUtils.hasText(req.getModelName())) {
             throw new IllegalArgumentException("模型名称必填");
+        }
+        // V2.24.0 T1.5：capabilities 白名单（embedding/rerank 无图片/音频语义）
+        if (req.getCapabilities() != null) {
+            java.util.List<String> allowed = java.util.List.of("text", "image", "audio", "video", "tool_call", "reasoning");
+            for (String cap : req.getCapabilities()) {
+                if (!allowed.contains(cap)) {
+                    throw new IllegalArgumentException("非法能力声明: " + cap + "（允许: text/image/audio/video/tool_call/reasoning）");
+                }
+            }
+            if (!"chat".equals(req.getProviderType())
+                    && req.getCapabilities().stream().anyMatch(c -> "image".equals(c) || "audio".equals(c) || "video".equals(c))) {
+                throw new IllegalArgumentException("embedding/rerank 模型不支持声明 image/audio/video 能力");
+            }
         }
         if ("embedding".equals(req.getProviderType())
                 && !StringUtils.hasText(req.getMode())) {
@@ -211,6 +226,7 @@ public class LlmProviderService {
         v.setModelName(entity.getModelName());
         v.setDimension(entity.getDimension());
         v.setMode(entity.getMode());
+        v.setCapabilities(parseCapabilities(entity.getCapabilities()));
         v.setTemperature(entity.getTemperature());
         v.setMaxTokens(entity.getMaxTokens());
         v.setDescription(entity.getDescription());
@@ -226,5 +242,33 @@ public class LlmProviderService {
      */
     private String maskKey(String enc) {
         return "sk-****";
+    }
+
+    /**
+     * V2.24.0：capabilities List → jsonb 字符串（null/空 = 默认 ["text"]）
+     */
+    private String serializeCapabilities(java.util.List<String> caps, String providerType) {
+        java.util.List<String> effective = (caps == null || caps.isEmpty())
+                ? java.util.List.of("text") : caps;
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(effective);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("capabilities 序列化失败", e);
+        }
+    }
+
+    /**
+     * V2.24.0：jsonb 字符串 → List（解析失败降级默认 text，不阻断列表）
+     */
+    private java.util.List<String> parseCapabilities(String json) {
+        if (json == null || json.isBlank()) {
+            return java.util.List.of("text");
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                    json, new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {});
+        } catch (Exception e) {
+            return java.util.List.of("text");
+        }
     }
 }

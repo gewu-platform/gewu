@@ -124,7 +124,36 @@ public class ModelProviderService {
         mc.setTemperature(p.getTemperature() != null ? p.getTemperature().doubleValue() : 0.7);
         mc.setMaxTokens(p.getMaxTokens() != null ? p.getMaxTokens() : 1024);
         mc.setDescription(p.getDescription());
+        // V2.24.0 T1.3：capabilities 透传（vision 校验读 DB 的关键链路）
+        mc.setCapabilities(parseCapabilities(p.getCapabilities()));
         return mc;
+    }
+
+    /**
+     * V2.24.0 T1.4：按模型 ID（provider name）解析能力集——vision 校验统一入口。
+     * DB chat 行有 → 解析返回；无 → null（调用方回退 yml capability 兑底）。
+     */
+    public java.util.List<String> resolveCapabilities(String modelId) {
+        if (modelId == null || modelId.isBlank()) {
+            return null;
+        }
+        LlmProvider p = providerMapper.selectOne(new LambdaQueryWrapper<LlmProvider>()
+                .eq(LlmProvider::getName, modelId)
+                .eq(LlmProvider::getProviderType, "chat"));
+        return p == null ? null : parseCapabilities(p.getCapabilities());
+    }
+
+    /** jsonb 字符串 → List（解析失败降级默认 text） */
+    private java.util.List<String> parseCapabilities(String json) {
+        if (json == null || json.isBlank()) {
+            return java.util.List.of("text");
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                    json, new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {});
+        } catch (Exception e) {
+            return java.util.List.of("text");
+        }
     }
 
     // ==================== 消费方取模型入口 ====================

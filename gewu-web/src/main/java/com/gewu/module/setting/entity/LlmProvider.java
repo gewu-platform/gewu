@@ -1,8 +1,10 @@
 package com.gewu.module.setting.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.gewu.common.mybatis.JsonbTypeHandler;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -63,8 +65,16 @@ public class LlmProvider implements Serializable {
 
     /**
      * embedding 模式 - multimodal:多模态逐条串行 / text:标准批量
+     * V2.24.0：运行时不再读（能力语义移交 capabilities）；列保留待后续版本废弃
      */
     private String mode;
+
+    /**
+     * V2.24.0 T1.1：模型能力数组（jsonb，写读经 JsonbTypeHandler）。
+     * 取值：text/image/audio/video/tool_call/reasoning；vision 校验读此列（DB 优先，yml capability 兑底）
+     */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String capabilities;
 
     /**
      * 随机性 0-2（chat 专用）

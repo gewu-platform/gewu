@@ -40,6 +40,7 @@ public class LlmProviderController {
 
     private final LlmProviderService llmProviderService;
     private final ProviderConnectivityService connectivityService;
+    private final com.gewu.module.setting.service.ModelCatalogService catalogService;
 
     /** V2.4.0 C2：审计日志（管理面操作留痕；落库失败不影响业务） */
     private final com.gewu.module.audit.service.AuditService auditService;
@@ -105,5 +106,29 @@ public class LlmProviderController {
     @PostMapping("/providers/{id}/test")
     public R<Map<String, Object>> test(@PathVariable Long id) {
         return R.success(connectivityService.test(id));
+    }
+
+    /**
+     * V2.24.0 T2.2：内置目录预填——按模型 ref 匹配 capabilities/contextWindow（新增模型零输入体验）
+     */
+    @GetMapping("/catalog/resolve")
+    public R<Map<String, Object>> resolveCatalog(@org.springframework.web.bind.annotation.RequestParam String ref) {
+        var entry = catalogService.resolve(ref);
+        if (entry == null) {
+            return R.success(Map.of("matched", false));
+        }
+        return R.success(Map.of(
+                "matched", true,
+                "capabilities", entry.capabilities(),
+                "contextWindow", entry.contextWindow() != null ? entry.contextWindow() : 0,
+                "family", entry.family() != null ? entry.family() : ""));
+    }
+
+    /**
+     * V2.24.0 T2.3：供应商 /v1/models 目录同步——返回逐条预填视图，管理员确认后保存
+     */
+    @PostMapping("/providers/{id}/sync-catalog")
+    public R<java.util.List<Map<String, Object>>> syncCatalog(@PathVariable Long id) {
+        return R.success(catalogService.syncFromProvider(id));
     }
 }

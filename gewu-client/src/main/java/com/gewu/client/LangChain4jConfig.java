@@ -86,16 +86,36 @@ public class LangChain4jConfig {
          * 模型能力标记（V2.5.0 M1.3）：text=纯文本 / multimodal=支持图片输入。
          * 用于对话侧的图片能力门禁——纯文本模型收到图片时给可读提示，
          * 而非把图发过去让模型侧报晦涩错误。
+         * V2.24.0：降级为兼容别名——运行时判定统一走 capabilities 数组（DB 优先），
+         * yml capability 仅作为 DB 无记录时的兜底种子。
          */
         private String capability = "text";
+
+        /**
+         * V2.24.0：模型能力数组（DB llm_provider.capabilities 透传；yml 兑底时由 capability 映射）。
+         * 取值：text/image/audio/video/tool_call/reasoning
+         */
+        private java.util.List<String> capabilities;
 
         /**
          * 模型描述（用于前端展示）
          */
         private String description;
 
+        /** V2.24.0：通用能力判定（大写不敏感） */
+        public boolean supports(String cap) {
+            if (capabilities != null && !capabilities.isEmpty()) {
+                return capabilities.stream().anyMatch(c -> c.equalsIgnoreCase(cap));
+            }
+            // 兼容回退：老 yml 单值 capability 映射（image 门禁场景）
+            return supportsImage();
+        }
+
         /** 是否支持图片输入 */
         public boolean supportsImage() {
+            if (capabilities != null && !capabilities.isEmpty()) {
+                return supports("image");
+            }
             return "multimodal".equalsIgnoreCase(capability);
         }
     }

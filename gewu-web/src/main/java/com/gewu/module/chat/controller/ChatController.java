@@ -67,12 +67,12 @@ public class ChatController {
         if (imageKeys == null || imageKeys.isEmpty()) {
             return;
         }
-        LangChain4jConfig.ModelConfig config = langChain4jConfig.getModels().get(model);
+    LangChain4jConfig.ModelConfig config = langChain4jConfig.getModels().get(model);
         if (config != null && config.supportsImage()) {
             return;
         }
         throw new BizException(ErrorCode.BAD_REQUEST.getCode(),
-                "当前模型「" + model + "」不支持图片输入，请切换到视觉模型（或在模型配置中将其 capability 标为 multimodal）");
+                "当前模型「" + model + "」不支持图片输入，请切换到视觉模型（或在模型管理中为其声明 image 能力）");
     }
 
     /**

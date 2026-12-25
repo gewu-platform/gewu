@@ -61,7 +61,7 @@ class ChatControllerCapabilityTest {
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("不支持图片输入")
                 .hasMessageContaining("text-model")
-                .hasMessageContaining("multimodal");
+                .hasMessageContaining("image 能力");
     }
 
     @Test

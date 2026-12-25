@@ -39,6 +39,11 @@ public class LlmProviderView {
 
     private String mode;
 
+/**
+ * V2.24.0：模型能力数组（text/image/audio/video/tool_call/reasoning）
+ */
+private java.util.List<String> capabilities;
+
     private BigDecimal temperature;
 
     private Integer maxTokens;

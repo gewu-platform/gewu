@@ -46,6 +46,11 @@ public class LlmProviderSaveRequest {
      */
     private String mode;
 
+/**
+ * V2.24.0：模型能力数组（白名单校验在 Service 层）
+ */
+private java.util.List<String> capabilities;
+
     /**
      * chat 专用，0-2
      */
