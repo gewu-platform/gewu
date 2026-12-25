@@ -128,6 +128,36 @@ services:
       retries: 5
       start_period: 90s
 
+  # V2.23.0 N 组：n8n 静默后台（管理员侧外部 SaaS 自动化，SUL 合规窄定位）
+  # 许可红线（docs/plan/V2.23.0-PLAN.md N 组）：
+  #   - n8n 仅作为静默后台：只有 gewu 后端经 N8nTriggerNode 调用其 webhook，
+  #     终端用户从不接触 n8n UI/不配置 n8n 工作流（官方 FAQ 明确允许）
+  #   - 禁止把 5678 端口映射到公网/宿主机——仅 compose 内网访问（ Gewu 后端容器网络内可达）
+  #   - Bot/Agent 只能触发管理员预建 workflow，不得配置 n8n（撞 SUL 红线）
+  # 使用：管理员自行在 n8n 编辑器（临时 docker compose exec 或临时端口映射）建好自动化，
+  #       生产暴露面回收到内网；webhook URL 配置在 gewu workflow 的 n8nTrigger 节点
+  gewu-n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: gewu-n8n
+    restart: unless-stopped
+    environment:
+      # 内网静默模式：关闭公网 webhook 隧道与用户自注册
+      N8N_HOST: gewu-n8n
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://gewu-n8n:5678/
+      N8N_DIAGNOSTICS_ENABLED: "false"   # 遥测关闭（对齐 E2 数据流最小化声明）
+      N8N_USER_MANAGEMENT_DISABLED: "false"
+      GENERIC_TIMEZONE: Asia/Shanghai
+      TZ: Asia/Shanghai
+      N8N_ENCRYPTION_KEY: ${GEWU_N8N_ENCRYPTION_KEY:?请在 .env 设置 GEWU_N8N_ENCRYPTION_KEY（n8n 凭据加密）}
+    volumes:
+      - gewu-n8n-data:/home/node/.n8n
+    networks:
+      - default
+    # 无 ports 映射——仅 compose 内网可达（SUL 红线 + 攻击面收敛）
+
 volumes:
+  gewu-n8n-data:
   gewu-db-data:
   gewu-minio-data:

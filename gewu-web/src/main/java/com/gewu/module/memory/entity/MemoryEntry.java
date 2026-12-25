@@ -38,6 +38,12 @@ public class MemoryEntry {
     /** 来源：manual|auto（auto=会话结束 LLM 抽取，本批次预留） */
     private String source;
 
+    /** V2.23.0 MA1：来源闭集 manual|agent|untrusted|system（分类保守：来源不明按 untrusted，绝不默认 agent） */
+    private String origin;
+
+    /** V2.23.0 MA5：替代锚（主题归一化键，新观察替代旧事实而非堆积；NULL=不参与替代） */
+    private String supersessionKey;
+
     /** 来源会话 ID（auto 沉淀时记录） */
     private String sessionId;
 

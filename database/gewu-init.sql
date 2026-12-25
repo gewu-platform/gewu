@@ -903,6 +903,34 @@ CREATE INDEX IF NOT EXISTS idx_memory_entry_user ON memory_entry(user_id);
 CREATE INDEX IF NOT EXISTS idx_memory_entry_user_enabled ON memory_entry(user_id, enabled);
 
 -- ==========================================
+-- V2.23.0 MA1/MA2：记忆管线 origin 闭集 + episodic 候选暂存层（对标 OpenClaw memory-core provenance）
+--   origin：manual（用户亲手写）| agent（模型自用户内容推导）| untrusted（外部内容推导）| system（运行时指令，结构性禁止沉淀）
+--   分类保守原则：来源不明按 untrusted 处理，绝不默认 agent；cron/子Agent 会话产物 origin 结构性不得为 manual
+--   注入上下文时带来源标注（[手动]/[自动沉淀·日期]/[外部·待验证]）
+ALTER TABLE memory_entry ADD COLUMN IF NOT EXISTS origin VARCHAR(20) NOT NULL DEFAULT 'manual';
+ALTER TABLE memory_entry ADD COLUMN IF NOT EXISTS supersession_key VARCHAR(128) DEFAULT NULL;
+COMMENT ON COLUMN memory_entry.origin IS '来源闭集（V2.23.0 MA1）- manual|agent|untrusted|system';
+COMMENT ON COLUMN memory_entry.supersession_key IS '替代锚（V2.23.0 MA5）：主题归一化键，新观察替代旧事实而非堆积；NULL=不参与替代';
+CREATE INDEX IF NOT EXISTS idx_memory_entry_user_origin ON memory_entry(user_id, origin);
+
+CREATE TABLE IF NOT EXISTS memory_candidate (
+    id               BIGSERIAL      PRIMARY KEY,
+    user_id          BIGINT         NOT NULL,
+    agent_id         VARCHAR(128)   DEFAULT NULL,
+    session_id       VARCHAR(64)    DEFAULT NULL,
+    session_kind     VARCHAR(20)    NOT NULL DEFAULT 'interactive',
+    origin           VARCHAR(20)    NOT NULL DEFAULT 'agent',
+    content          TEXT           NOT NULL,
+    category         VARCHAR(20)    NOT NULL DEFAULT 'fact',
+    supersession_key VARCHAR(128)   DEFAULT NULL,
+    status           VARCHAR(20)    NOT NULL DEFAULT 'pending',
+    promote_entry_id BIGINT         DEFAULT NULL,
+    create_time      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE memory_candidate IS '记忆候选暂存（V2.23.0 MA2）：episodic 收集层，后台 consolidation 唯一消费方；session-kind 门控在写入端即拦截 cron/subagent';
+CREATE INDEX IF NOT EXISTS idx_memory_candidate_pending ON memory_candidate(user_id, status);
+
+-- ==========================================
 -- V2.11.0 R1 T1.1：通用任务运行时表（以 workflow_runtime 为地基抽象，承载子 Agent / 工作流两类运行的留档与状态机）
 -- 取舍记录（V2.11.0-PLAN R1）：不引消息队列——进程内线程池 + 表留档够用；同步派发保持默认语义。
 -- 状态机：queued → running → completed/failed（终态不可再迁移）；queued/running 可 cancelled（R2 调度器预留）。

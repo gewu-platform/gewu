@@ -18,6 +18,9 @@ public class MemorySearchResult {
 
     private String source;
 
+    /** V2.23.0 MA1：来源闭集 manual|agent|untrusted|system（注入标注三态化依据） */
+    private String origin;
+
     private String agentId;
 
     private String sessionId;

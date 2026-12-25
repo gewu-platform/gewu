@@ -43,6 +43,12 @@ class ScheduleControllerAuthzTest {
     @MockitoBean
     private AuditService auditService;
 
+    @MockitoBean
+    private com.gewu.module.schedule.service.ScheduleReconciliationService reconciliationService;
+
+    @MockitoBean
+    private com.gewu.module.schedule.service.SchedulePromotionService promotionService;
+
     @Test
     @DisplayName("持有 schedules:manage：GET 调度列表 200")
     void adminAllowed() throws Exception {

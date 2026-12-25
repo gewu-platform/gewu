@@ -201,6 +201,24 @@ public class TaskRuntimeService {
     /**
      * 状态过滤查询（task_status 的 status 过滤；留档不可用时降级为 NOT_AVAILABLE 语义）。
      */
+    /**
+     * V2.23.0 SC1：按 payload 前缀查最近留档（调度触发对账用）。
+     * 调度触发的留档 payload_digest 为「workflow:{ref}」或 agent 载荷摘要——
+     * 以「来源调度 id」过滤走 idempotency_key 前缀（schedule:{id}:{tick} 约定，唯一索引列）。
+     * 按时间倒序，limit 控制扫描窗口。
+     */
+    public List<TaskRuntimeEntity> listByOrigin(String originPrefix, int limit) {
+        try {
+            return taskRuntimeMapper.selectList(new LambdaQueryWrapper<TaskRuntimeEntity>()
+                    .likeRight(TaskRuntimeEntity::getIdempotencyKey, originPrefix)
+                    .orderByDesc(TaskRuntimeEntity::getId)
+                    .last("LIMIT " + Math.max(1, Math.min(limit, 100))));
+        } catch (Exception e) {
+            log.warn("[TaskRuntime] origin 查询失败：origin={}, err={}", originPrefix, e.getMessage());
+            return List.of();
+        }
+    }
+
     public List<TaskRuntimeEntity> listByStatus(String status) {
         try {
             return taskRuntimeMapper.selectList(new LambdaQueryWrapper<TaskRuntimeEntity>()

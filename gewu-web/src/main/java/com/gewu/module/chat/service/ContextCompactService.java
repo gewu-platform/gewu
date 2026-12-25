@@ -36,6 +36,8 @@ public class ContextCompactService {
     private final ChatSessionMapper sessionMapper;
 private final LlmCallLogMapper lastCallMapper;
     private final ChatMessageMapper messageMapper;
+    /** V2.23.0 CP2：压缩前记忆 flush（先落候选再压缩，压缩永不吃掉未沉淀事实） */
+    private final com.gewu.module.memory.service.MemoryFlushService memoryFlushService;
     private final com.gewu.client.LangChain4jConfig langChain4jConfig;
     private final UserSettingService userSettingService;
 
@@ -86,23 +88,19 @@ private final LlmCallLogMapper lastCallMapper;
         }
         List<ChatMessage> toCompact = active.subList(0, active.size() - keepRecent);
 
+        // V2.23.0 CP2：压缩前 memory flush——待压缩消息中的偏好/约定类事实先提交记忆候选，
+        // 再生成摘要；压缩摘要失败或质量不足时事实仍可沉淀（压缩永不吃掉未沉淀记忆）
+        memoryFlushService.flushBeforeCompact(sessionId, userId,
+                toCompact.stream()
+                        .filter(m -> "user".equals(m.getRole()))
+                        .map(ChatMessage::getContent)
+                        .filter(java.util.Objects::nonNull)
+                        .toList());
+
         String oldSummary = session.getContextSummary();
-        StringBuilder transcript = new StringBuilder();
-        if (oldSummary != null && !oldSummary.isBlank()) {
-            transcript.append("【已有摘要】\n").append(oldSummary).append("\n\n【新增对话】\n");
-        }
-        for (ChatMessage m : toCompact) {
-            String role = "assistant".equals(m.getRole()) ? "AI" : "用户";
-            String content = m.getContent() == null ? "" : m.getContent();
-            if (content.length() > 2000) content = content.substring(0, 2000) + "…";
-            transcript.append(role).append(": ").append(content).append("\n");
-            // V2.17.x/M-10：工具输出感知——toolCalls 轨迹入 transcript（此前摘要完全看不到工具结果，
-            // 「关键工具结果」段只能靠运气截到正文里的零星片段）
-            String toolLine = compactToolTrace(m);
-            if (!toolLine.isEmpty()) {
-                transcript.append(toolLine);
-            }
-        }
+        // V2.23.0 CP1：结构化预算分桶（对标 OpenClaw compaction）——用户消息携带诉求/决策/纠正，
+        // 是压缩最不能丢的内容：逐条保留（裁剪），AI 消息均匀抽样，缺口标注省略数
+        String transcript = buildBudgetedTranscript(toCompact, oldSummary);
 
         String prompt = "请把以下对话内容压缩成一份结构化的上下文交接摘要（中文），严格按以下四段组织（用【】标题）：\n"
                 + "【任务目标】用户在这段对话中要完成什么\n"
@@ -114,11 +112,33 @@ private final LlmCallLogMapper lastCallMapper;
 
         String summary;
         try {
-            var model = langChain4jConfig.getActiveChatModel();
-            var reply = model.chat(dev.langchain4j.data.message.UserMessage.from(prompt));
-            summary = reply.aiMessage().text();
+            // V2.23.0 CP3：质量 safeguard——失败重试一次，再失败保留原状不压缩（绝不丢消息）。
+            // 原实现直接抛 BizException：自动压缩链路吞异常后本轮压缩跳过，但手动压缩会 500。
+            // 降级语义统一：两轮都失败 → 返回旧摘要 + 不打 compressed 标记，消息原样保留。
+            Exception last = null;
+            summary = null;
+            for (int attempt = 1; attempt <= 2 && summary == null; attempt++) {
+                try {
+                    var model = langChain4jConfig.getActiveChatModel();
+                    var reply = model.chat(dev.langchain4j.data.message.UserMessage.from(prompt));
+                    String s = reply.aiMessage().text();
+                    // 结构校验：空摘要视为失败（防止压缩标记推进但摘要丢失）
+                    if (s != null && !s.isBlank()) {
+                        summary = s;
+                    } else {
+                        last = new IllegalStateException("empty summary");
+                    }
+                } catch (Exception e) {
+                    last = e;
+                    log.warn("[CP3] compact 摘要生成第 {} 次失败：sessionId={}, err={}", attempt, sessionId, e.getMessage());
+                }
+            }
+            if (summary == null) {
+                log.error("[CP3] compact 两轮均失败，保原状不压缩：sessionId={}", sessionId, last);
+                return session.getContextSummary(); // 旧摘要原样返回，消息不打 compressed，下轮重试
+            }
         } catch (Exception e) {
-            log.error("[T3] compact 摘要生成失败：sessionId={}", sessionId, e);
+            log.error("[T3] compact 摘要生成异常：sessionId={}", sessionId, e);
             throw new com.gewu.common.BizException(500, "压缩失败：" + e.getMessage());
         }
         if (summary != null && summary.length() > 4000) {
@@ -132,6 +152,113 @@ private final LlmCallLogMapper lastCallMapper;
         log.info("[T3] compact 完成：sessionId={}, compressed={}, kept={}, summaryLen={}",
                 sessionId, toCompact.size(), keepRecent, summary == null ? 0 : summary.length());
         return summary;
+    }
+
+    /**
+     * V2.23.0 CP1：结构化预算分桶 transcript（对标 OpenClaw compaction 预算分配）。
+     *
+     * <p>桶分配（基于 160k 字符输入预算的既验证比例）：</p>
+     * <ul>
+     *   <li>用户消息（诉求/决策/纠正载体）：逐条保留，每条裁至 2000 码点，占约 1/2 预算</li>
+     *   <li>AI 消息：均匀抽样保留，每条裁至 6000 码点，占约 2/5 预算</li>
+     *   <li>工具轨迹行：随消息附加，占约 1/10 预算</li>
+     * </ul>
+     * <p>桶满后均匀跳过并在缺口标注「…[省略 N 条]」；全部放得下时不省略（行为与旧版一致）。</p>
+     */
+    private String buildBudgetedTranscript(List<ChatMessage> toCompact, String oldSummary) {
+        final int BUDGET = 40_000;             // transcript 总字符预算（≈10k token，摘要器输入护栏）
+        final int USER_BUDGET = BUDGET / 2;    // 1/2：用户消息
+        final int AI_BUDGET = BUDGET * 2 / 5;  // 2/5：AI 消息
+        final int TOOL_BUDGET = BUDGET / 10;   // 1/10：工具轨迹
+
+        StringBuilder head = new StringBuilder();
+        if (oldSummary != null && !oldSummary.isBlank()) {
+            head.append("【已有摘要】\n").append(oldSummary).append("\n\n【新增对话】\n");
+        }
+        int headLen = head.length();
+
+        List<ChatMessage> users = toCompact.stream()
+                .filter(m -> "user".equals(m.getRole())).toList();
+        List<ChatMessage> ais = toCompact.stream()
+                .filter(m -> !"user".equals(m.getRole())).toList();
+
+        StringBuilder body = new StringBuilder();
+        int usedUser = 0, usedAi = 0, usedTool = 0;
+
+        // 用户桶：预算内逐条全保留（超预算才均匀抽样）
+        List<ChatMessage> keptUsers = fitMessages(users, USER_BUDGET, 2000);
+        usedUser = keptUsers.stream().mapToInt(m -> plainLen(m)).sum();
+
+        // AI 桶：预算内均匀抽样
+        List<ChatMessage> keptAis = fitMessages(ais, AI_BUDGET, 6000);
+        usedAi = keptAis.stream().mapToInt(m -> plainLen(m)).sum();
+
+        // 合并时间序输出（两条流各自保序，按原列表下标归并）
+        java.util.Map<ChatMessage, Integer> order = new java.util.HashMap<>();
+        for (int i = 0; i < toCompact.size(); i++) {
+            order.put(toCompact.get(i), i);
+        }
+        List<ChatMessage> keptAll = new java.util.ArrayList<>(keptUsers);
+        keptAll.addAll(keptAis);
+        keptAll.sort(java.util.Comparator.comparingInt(order::get));
+
+        // 省略标注：按原顺序找连续缺口
+        java.util.Set<ChatMessage> keptSet = new java.util.HashSet<>(keptAll);
+        int gap = 0;
+        for (ChatMessage m : toCompact) {
+            if (keptSet.contains(m)) {
+                if (gap > 0) {
+                    body.append("…[省略 ").append(gap).append(" 条]\n");
+                    gap = 0;
+                }
+                String role = "assistant".equals(m.getRole()) ? "AI" : "用户";
+                String content = m.getContent() == null ? "" : m.getContent();
+                int cap = "user".equals(m.getRole()) ? 2000 : 6000;
+                if (content.length() > cap) content = content.substring(0, cap) + "…";
+                if (usedTool < TOOL_BUDGET) {
+                    String toolLine = compactToolTrace(m);
+                    if (!toolLine.isEmpty()) {
+                        usedTool += toolLine.length();
+                        body.append(toolLine);
+                    }
+                }
+                body.append(role).append(": ").append(content).append("\n");
+            } else {
+                gap++;
+            }
+        }
+        if (gap > 0) {
+            body.append("…[省略 ").append(gap).append(" 条]\n");
+        }
+        return head.append(body).toString();
+    }
+
+    /** 预算内尽量多保留消息（每条按裁剪后长度计）；预算不足时均匀抽样 */
+    private List<ChatMessage> fitMessages(List<ChatMessage> msgs, int budget, int capPerMsg) {
+        if (msgs.isEmpty()) return msgs;
+        int total = 0;
+        for (ChatMessage m : msgs) {
+            String c = m.getContent() == null ? "" : m.getContent();
+            total += Math.min(c.length(), capPerMsg) + 8; // 8 ≈ 角色前缀与换行
+        }
+        if (total <= budget) {
+            return msgs; // 全保留（旧版行为的超集）
+        }
+        // 均匀抽样：按预算比例取步长
+        double keepRatio = (double) budget / total;
+        int keep = Math.max(1, (int) Math.round(msgs.size() * keepRatio));
+        double step = (double) msgs.size() / keep;
+        List<ChatMessage> out = new java.util.ArrayList<>();
+        for (int i = 0; i < keep; i++) {
+            out.add(msgs.get((int) Math.min(msgs.size() - 1, Math.round(i * step))));
+        }
+        return out;
+    }
+
+    /** 消息裁剪后估算长度（与 fitMessages 口径一致） */
+    private int plainLen(ChatMessage m) {
+        String c = m.getContent() == null ? "" : m.getContent();
+        return Math.min(c.length(), 6000) + 8;
     }
 
     /**

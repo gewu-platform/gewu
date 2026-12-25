@@ -424,6 +424,8 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | POST | `/api/schedules` | 新增调度（body: `{"name":"...","cron":"0 0 3 * * *","intervalSeconds":null,"payloadType":"workflow_run","payloadRef":"<工作流 id>","enabled":true}`；cron/intervalSeconds 必须二选一；workflow_run 载荷校验工作流定义存在；agent_message 载荷校验 `{"agent":"<非 master Agent id>","message":"<消息文本>"}` JSON 结构，message 必填） |
 | PUT | `/api/schedules/{id}` | 更新/启停（body 同上，字段可省略表示不变；禁用时 `next_run_at` 置空，重启用自动重算） |
 | GET | `/api/schedules/{id}/runs` | 最近触发历史（task_runtime 留档，含 status/durationMs/errorMsg，`limit` 默认 20） |
+| GET | `/api/schedules/{id}/reconcile` | **V2.23.0 SC1** 单调度对账：`healthy` / `consecutive_failures`（连续失败 ≥3 告警，不自动禁用）/ `missing_runs`（有 lastRunAt 但无执行留档——调度器漂移嫌疑）；只告警不自动重跑（错过时间窗不补跑，对齐调度器既有取舍） |
+| POST | `/api/schedules/promote?sourceRun=<runId>` | **V2.23.0 SC2** 调度升格：从触发历史固化为定时调度（body 同新增）；`sourceRun` 可选审计追溯（audit 事件 `schedule.promote`）；不做自动升格（意外建档风险大于便利） |
 
 **触发语义**：调度器主循环 tick 10s 扫描 `enabled=1 AND next_run_at <= now`，逐任务完全隔离（单任务异常/留档异常均不阻断主循环与其余任务）；触发执行与工作流运行均以 `task_runtime` 留档可查。`workflow_run` 触发的 `runId` 同时写入 `task_runtime.run_id` 与 `workflow_runtime.run_id`（V11），两表同键。
 

@@ -244,11 +244,18 @@ public class MemoryService {
         StringBuilder sb = new StringBuilder("【长期记忆】以下是该用户的历史记忆（事实/偏好/决策），相关时参考，不要虚构：\n");
         for (int i = 0; i < hits.size(); i++) {
             MemorySearchResult hit = hits.get(i);
-            // V2.17.x/M-8：溯源标注——auto 沉淀的记忆带日期，让用户可察觉可疑记忆
-            String origin = "manual".equals(hit.getSource())
-                    ? "手动"
-                    : "自动沉淀 " + (hit.getCreateTime() != null
+            // V2.17.x/M-8 + V2.23.0 MA7：溯源标注升级为 origin 三态（manual/agent/untrusted）——
+            // 外部推导（untrusted）显式标「待验证」，注入的已验证与外部内容区分；旧 source 字段口径回退兼容
+            String o = hit.getOrigin();
+            String origin = switch (o == null ? "" : o) {
+                case "manual" -> "手动";
+                case "untrusted" -> "外部·待验证";
+                case "agent" -> "自动沉淀 " + (hit.getCreateTime() != null
                         ? hit.getCreateTime().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd")) : "");
+                default -> "manual".equals(hit.getSource()) ? "手动"
+                        : "自动沉淀 " + (hit.getCreateTime() != null
+                        ? hit.getCreateTime().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd")) : "");
+            };
             String line = String.format("%d. [%s·%s] %s%n", i + 1,
                     hit.getCategory() != null ? hit.getCategory() : "fact", origin, hit.getContent());
             if (sb.length() + line.length() > budget) {

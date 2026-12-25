@@ -69,6 +69,7 @@ class ContextCompactToolTraceTest {
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(mapperAssistant, ChatMessage.class);
 
         service = new ContextCompactService(sessionMapper, lastCallMapper, messageMapper,
+                mock(com.gewu.module.memory.service.MemoryFlushService.class),
                 langChain4jConfig, userSettingService);
         // 自调用事务代理：测试直接注入自身引用
         org.springframework.test.util.ReflectionTestUtils.setField(service, "selfProxy", service);

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gewu.module.memory.mapper.MemoryCandidateMapper">
+
+    <!-- MA4：pending 候选按时间升序取批 -->
+    <select id="selectPendingByUser" resultType="com.gewu.module.memory.entity.MemoryCandidate">
+        SELECT * FROM memory_candidate
+        WHERE user_id = #{userId} AND status = 'pending'
+        ORDER BY create_time ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- MA5：按替代锚找同主题既有主表条目 -->
+    <select id="selectBySupersessionKeys" resultType="com.gewu.module.memory.entity.MemoryEntry">
+        SELECT * FROM memory_entry
+        WHERE user_id = #{userId}
+          AND enabled = 1
+          AND supersession_key IN
+          <foreach collection="keys" item="k" open="(" separator="," close=")">#{k}</foreach>
+    </select>
+
+    <update id="markPromoted">
+        UPDATE memory_candidate SET status = 'promoted', promote_entry_id = #{entryId}
+        WHERE id = #{id} AND status = 'pending'
+    </update>
+
+    <update id="markRejected">
+        UPDATE memory_candidate SET status = 'rejected'
+        WHERE id = #{id} AND status = 'pending'
+    </update>
+
+    <!-- MA4：本轮有 pending 候选的用户清单（distinct，限制每 tick 处理户数） -->
+    <select id="selectPendingUserIds" resultType="java.lang.Long">
+        SELECT DISTINCT user_id FROM memory_candidate
+        WHERE status = 'pending'
+        ORDER BY user_id
+        LIMIT #{limit}
+    </select>
+</mapper>

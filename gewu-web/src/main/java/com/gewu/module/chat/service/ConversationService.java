@@ -42,6 +42,8 @@ public class ConversationService {
     private final ChatMessageService messageService;
     private final TokenUsageService tokenUsageService;
     private final LlmMonitorService llmMonitorService;
+    /** V2.23.0 MA2：记忆候选提交钩子（写路径与回复路径分离，失败永不阻塞） */
+    private final MemoryCandidateHook memoryCandidateHook;
     private final StreamProgressService streamProgressService;
     /** V2.5.0 M1.2：图片从 MinIO 读出后以 base64 传入模型（云端无法访问自部署地址） */
     private final FileStorage fileStorage;
@@ -676,6 +678,9 @@ public class ConversationService {
         // V2.16.0 T1/T2：标题升级（sync 路径 saveUserMessage=true；流式路径入口已处理占位名，
         // 此处 saveUserMessage=false 会话 remark 已有占位名，maybeWrite 幂等跳过）
         maybeWritePlaceholderAndScheduleUpgrade(sessionId, userMessage, replyText, modelId);
+        // V2.23.0 MA2：记忆候选提交（写路径与回复路径分离——钩子只入暂存表，永不阻塞回复；
+        // 失败静默降级；cron/子Agent 会话在 MemoryCandidateService 内被 session-kind 门控拦截）
+        memoryCandidateHook.onExchangeCompleted(sessionId, userId, userMessage, replyText);
         return replyText;
     }
 

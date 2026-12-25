@@ -36,6 +36,7 @@ class ConversationServiceDocumentTest {
                 mock(ChatMessageService.class),
                 mock(TokenUsageService.class),
                 mock(LlmMonitorService.class),
+                mock(com.gewu.module.chat.service.MemoryCandidateHook.class),
                 mock(com.gewu.module.chat.service.StreamProgressService.class),
                 storage,
                 parser,

@@ -13,10 +13,12 @@
     <insert id="insertEntry" parameterType="com.gewu.module.memory.entity.MemoryEntry"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO memory_entry
-            (user_id, agent_id, content, category, source, session_id, embedding, embedding_status,
+            (user_id, agent_id, content, category, source, origin, supersession_key, session_id, embedding, embedding_status,
              protected, enabled, create_time, update_time)
         VALUES
-            (#{userId}, #{agentId}, #{content}, #{category}, #{source}, #{sessionId},
+            (#{userId}, #{agentId}, #{content}, #{category}, #{source},
+             COALESCE(#{origin}, CASE WHEN #{source} = 'manual' THEN 'manual' ELSE 'agent' END),
+             #{supersessionKey}, #{sessionId},
              CAST(#{embedding} AS vector), #{embeddingStatus},
              COALESCE(#{protectedFlag}, CASE WHEN #{source} = 'manual' THEN 1 ELSE 0 END),
              #{enabled},
@@ -29,7 +31,7 @@
     -->
     <!-- V2.17.x/C8：向量路按 query 维度过滤（无 typmod 列允许多维度混存，混维 <=> 比较会直接报错） -->
     <select id="searchSimilarInMemory" resultType="com.gewu.module.memory.dto.MemorySearchResult">
-        SELECT id, user_id, agent_id, content, category, source, session_id, create_time, update_time,
+        SELECT id, user_id, agent_id, content, category, source, origin, session_id, create_time, update_time,
                1 - (embedding &lt;=&gt; CAST(#{queryVec} AS vector)) AS similarity
         FROM memory_entry
         WHERE user_id = #{userId} AND enabled = 1 AND embedding_status = 'done'
@@ -46,7 +48,7 @@
       token 来自 ChineseTokenizer（仅字母数字），不进 SQL 语法，避免注入。
     -->
     <select id="searchByKeyword" resultType="com.gewu.module.memory.dto.MemorySearchResult">
-        SELECT id, user_id, agent_id, content, category, source, session_id, create_time, update_time,
+        SELECT id, user_id, agent_id, content, category, source, origin, session_id, create_time, update_time,
                (<foreach collection="tokens" item="t" separator=" + ">
                   (CASE WHEN content ILIKE ('%' || #{t} || '%') THEN 1 ELSE 0 END)
                 </foreach>) AS hit_count, 0.0 AS similarity

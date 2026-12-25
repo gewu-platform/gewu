@@ -6,6 +6,8 @@ import com.gewu.module.audit.service.AuditService;
 import com.gewu.module.schedule.dto.ScheduleRequest;
 import com.gewu.module.schedule.entity.ScheduleEntity;
 import com.gewu.module.schedule.service.ScheduleManageService;
+import com.gewu.module.schedule.service.SchedulePromotionService;
+import com.gewu.module.schedule.service.ScheduleReconciliationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
@@ -36,6 +38,8 @@ public class ScheduleController {
 
     private final ScheduleManageService manageService;
     private final AuditService auditService;
+    private final ScheduleReconciliationService reconciliationService;
+    private final SchedulePromotionService promotionService;
 
     /** 调度列表 */
     @GetMapping
@@ -79,6 +83,21 @@ public class ScheduleController {
     public R<List<?>> runs(@PathVariable Long id,
                            @RequestParam(defaultValue = "20") int limit) {
         return R.success(manageService.listRuns(id, limit));
+    }
+
+    /** V2.23.0 SC1：单调度对账（连续失败/触发缺失漂移发现，只告警不自动重跑） */
+    @GetMapping("/{id}/reconcile")
+    public R<String> reconcile(@PathVariable Long id) {
+        return R.success(reconciliationService.reconcile(id));
+    }
+
+    /** V2.23.0 SC2：调度升格（从触发历史固化为定时调度；promotedFromRun 审计追溯） */
+    @PostMapping("/promote")
+    public R<ScheduleEntity> promote(@RequestBody ScheduleRequest req,
+                                     @RequestParam(required = false) String sourceRun,
+                                     Authentication authentication,
+                                     jakarta.servlet.http.HttpServletRequest request) {
+        return R.success(promotionService.promote(req, sourceRun, actor(authentication), request));
     }
 
     private static String actor(Authentication authentication) {

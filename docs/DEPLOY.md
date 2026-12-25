@@ -516,6 +516,24 @@ CGLIB 代理类只在**运行期**生成，正常编译/打包不会产生；若
 本地直跑（非容器）时 yml 兜底 `minioadmin/minioadmin` + `localhost:9000`，
 需先手动启动 MinIO 或跳过上传功能。
 
+### n8n 静默后台（V2.23.0 N 组，可选启用）
+
+n8n 作为**管理员侧外部 SaaS 自动化引擎**接入：管理员在 n8n 内预建自动化（邮件/表格/IM 通知等连接器），
+gewu workflow 经 `n8nTrigger` 节点调用其 webhook。**SUL 合规红线**（2026-12-25 官方 License FAQ 核验）：
+
+- n8n 仅作静默后台：只有 gewu 后端调用 n8n，终端用户**从不接触 n8n UI、不配置 n8n 工作流**（官方允许）
+- **禁止**让用户/Agent 经任意通道（UI/API/MCP/AI Agent）配置 n8n 工作流（SUL 明确禁止，Enterprise 付费场景）
+- compose 中 gewu-n8n 服务**无端口映射**——仅容器网络内可达；管理员临时编辑时用
+  `docker compose exec gewu-n8n sh` 或临时 `-p 15678:5678` 后务必撤销
+- n8n 遥测已关闭（`N8N_DIAGNOSTICS_ENABLED=false`，对齐 E2 数据流最小化声明）
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `GEWU_N8N_ENCRYPTION_KEY` | （必填启用时） | n8n 凭据加密 key（`openssl rand -hex 24` 生成） |
+| `gewu.n8n.allowed-host` | 空 | 后端侧红线执行点：配置后 `n8nTrigger` 节点仅允许该域（含子域）的 webhook，防误配公网 n8n |
+
+**审计**：每次 n8n 触发写审计事件 `workflow.n8n.trigger`（节点 id / 目标 host / 耗时 / 结果摘要 / 错误）。
+
 ### 数据库迁移 Flyway（V2.3.0）
 
 | 环境变量 | 默认 | 说明 |

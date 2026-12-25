@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.23.0] - 2026-12-25（编排运行时对标升级：MA 记忆管线 + CP 压缩 + SC 调度 + n8n 静默后台）
+
+### Added（MA 记忆管线，对标 OpenClaw memory-core，写路径与回复路径分离）
+- **origin 来源闭集**（V25 迁移）：`memory_entry.origin` = manual/agent/untrusted/system 四类（分类保守：来源不明按 untrusted，绝不默认 agent）；存量 source→origin 回填
+- **episodic 候选层**：新表 `memory_candidate`——会话收尾钩子（MA2，sync/stream 汇合点）与压缩前 flush（CP2）写入；session-kind 门控（MA3）：cron/子Agent 会话结构性不产候选
+- **后台 consolidation**（MA4，gewu 版 dreaming）：30 分钟单线程扫描，规则门去重 → 模型合并（JSON 结构校验，失败退 append-only）→ 晋级主表；候选终态必为 promoted/rejected；每 sweep 20 条上限
+- **supersession 替代**（MA5）：替代锚列，同锚旧条目禁用（protected=1 手写条目硬闸不替代，V22 契约延续）
+- **注入标注三态**（MA7）：手动 / 自动沉淀·日期 / 外部·待验证（untrusted 显式可察觉）
+- 候选只从用户消息提取，AI 回复结构性不进候选（MA6 防召回回路）
+
+### Changed（CP 长线程压缩，对标 OpenClaw compaction）
+- **预算分桶**（CP1）：transcript 40k 预算——用户消息 1/2 逐条保留（裁 2000）、AI 消息 2/5 均匀抽样（裁 6000）、工具轨迹 1/10；缺口标注「…[省略 N 条]」；预算充足时行为与旧版一致
+- **压缩前 flush**（CP2）：待压缩用户消息中的偏好/约定事实先提交记忆候选再生成摘要——压缩永不吃掉未沉淀记忆
+- **质量 safeguard**（CP3）：摘要生成失败重试一次 → 再失败保原状不压缩（修复手动压缩失败 500）；空摘要视为失败防压缩标记空推进
+
+### Added（SC 调度语义，对标 OpenClaw automations）
+- **对账**（SC1）：`GET /api/schedules/{id}/reconcile`——连续失败 ≥3 告警、触发缺失漂移发现；只告警不自动重跑
+- **升格**（SC2）：`POST /api/schedules/promote`——从触发历史固化为定时调度（audit `schedule.promote`）；不做自动升格
+- **静默投递**（SC3）：`QuietDeliveryPolicy` 全局 23:00-08:00 跨午夜窗口、URGENT 直投；per-user 留 V3.0.0
+
+### Added（n8n 静默后台，SUL 合规窄定位）
+- **N8nTriggerNode**：workflow 新增 `n8nTrigger` 节点（webhookUrl/payload 模板渲染/timeoutMs；Spring 自动注册）；`gewu.n8n.allowed-host` 后端红线执行点防误配公网
+- **compose 服务**：gewu-n8n（无端口映射、遥测关闭、凭据加密 `GEWU_N8N_ENCRYPTION_KEY`）
+- **审计**（N4）：每次触发留 `workflow.n8n.trigger`（host/耗时/结果摘要/错误）
+- 许可边界：终端用户经 UI/API/MCP/AI Agent 配置 n8n 工作流被 SUL 明确禁止——仅管理员预建、gewu 后端静默调用
+
+### Tests
+- 全量回归 540 全绿（基线 512 + MA 16 + SC 8 + N 4）
+
 ## [v2.22.2] - 2026-12-25
 
 > 段号校正（2026-12-25 收口）：本段内容原记为 v2.22.1，实际发版 tag 为 **v2.22.2**（2026-12-25 打于 `7da1727`）；v2.22.1 空缺不补——前端 UI 升级线（antd v4 等）随本段一并涵盖。
