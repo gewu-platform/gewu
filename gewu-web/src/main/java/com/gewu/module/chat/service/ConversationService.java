@@ -389,7 +389,7 @@ public class ConversationService {
      * <p>该列是历史遗留命名（原名 image_urls），V2.5.0 起存 object key 而非 URL；
      * 前端展示时按需换取预签名链接。手写序列化避免为一个字段引入 Jackson 依赖。</p>
      */
-    static String toJsonArray(java.util.List<String> keys) {
+    public static String toJsonArray(java.util.List<String> keys) {
         if (keys == null || keys.isEmpty()) {
             return null;
         }
