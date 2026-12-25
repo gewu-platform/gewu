@@ -44,6 +44,9 @@ class LlmProviderControllerAuthzTest {
     private ProviderConnectivityService connectivityService;
 
     @MockitoBean
+    private com.gewu.module.setting.service.ModelCatalogService catalogService;
+
+    @MockitoBean
     private AuditService auditService;
 
     @Test
