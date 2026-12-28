@@ -46,6 +46,7 @@
 | `ScheduleService` tick | 本地轮询 + 幂等键缓解 | 双跳触发（幂等兜底但不优雅） | 分布式调度锁（ShedLock/Redisson） |
 | `StreamProgressService` | 进程内 Map | A 实例在途生成，B 实例查询不到 | Redis 状态键 |
 | `KnowledgeIndexRecovery` / `TaskRuntimeRecovery` | 进程内 @Scheduled + 表状态机 | 多实例同时恢复（幂等，无害但日志噪音） | 调度锁 |
+| `ModelFailoverService`（V2.24.0） | 进程内 429 冷却表 + auto fallback 状态机 | 各实例冷却状态独立（同一模型故障时各实例各自探测，行为一致但有额外探测流量）；fallback 公告仅本实例会话可见 | Redis 冷却键（R6 落地时随分布式限流一并收敛） |
 | `ModelProviderService` 实例缓存 | 进程内（版本号失效） | 各实例独立缓存（行为一致但密钥重建各自发生，可接受） | 无需改造 |
 | `UsageQuotaService` Redis 计数 | **已跨实例安全**（Redis 当日计数） | — | — |
 

@@ -308,6 +308,22 @@ gewu:
 对话侧据此做图片能力门禁——纯文本模型收到图片时返回 400 并附可读提示（含模型名与处置建议），
 而非把图片发到模型侧换来晦涩报错。**未显式配置时按 `text` 处理**（安全默认）。
 
+**V2.24.0：能力声明库表化**——新增 `capabilities` jsonb 数组（text/image/audio/video/tool_call/reasoning），vision 校验读 DB 动态生效（不重启）；yml `capability` 降级为种子兜底。新增端点：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/catalog/resolve?ref=` | 内置目录预填：按模型 ref 前缀/通配匹配 capabilities/contextWindow（40 条内置模式，新增模型零输入体验） |
+| POST | `/providers/{id}/sync-catalog` | 供应商 `/v1/models` 目录同步：拉全量模型逐条预填返回（管理员确认后保存，不自动落库） |
+| POST | `/providers/{id}`（新增字段） | 保存时校验 fallback 链成员（必须已存在 chat 行、排除自身、去重保序；清链写 `[]`） |
+
+**V2.24.0 R4：fallback 链 + 429 闸门**——`llm_provider.fallback_names` jsonb（有序回退模型）。LLM 调用瞬时错误（429/5xx/连接类）沿链自动切换并经 SSE thought 公告 `[模型切换]`；429 进入进程内冷却（Retry-After 解析，60s 上限 fail-fast）；原模型恢复自动切回公告 `[模型恢复]`。FATAL 错误（鉴权/参数）不重试。
+
+**V2.24.0 R5：会话 pin 严格性分级**——`chat_session.pinned_model`：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/chat/session/{sessionId}/model-pin` | body `{modelId}`：设置 pin（严格：该模型失败不回退）；`"default"` = 清 pin 走 fallback 链。仅 owner/admin |
+
 密钥安全：AES-256-GCM（`v1:iv:ct`），密钥 env `GEWU_ENCRYPT_KEY`（`openssl rand -base64 48` 生成；未配置回退开发密钥，**生产必须配置**）。首次启动自动把 yml 内置模型种子导入 `llm_provider` 表。
 
 ---

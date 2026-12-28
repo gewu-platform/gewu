@@ -54,6 +54,13 @@ public class LlmProvider implements Serializable {
     private String apiKeyEnc;
 
     /**
+     * V2.24.0-R：多 key 结构预留（jsonb 数组 [{label,keyEnc,status}]；轮换逻辑 V3.0.0 候选）。
+     * api_key_enc 仍是生效主 key（读取路径零改动）；写入暂不开放（SaveRequest 不接字段）。
+     */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String apiKeys;
+
+    /**
      * 模型名称（火山为端点 ID，如 ep-xxx）
      */
     private String modelName;
