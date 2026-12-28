@@ -169,15 +169,32 @@ public class LlmProviderService {
         entity.setDescription(req.getDescription());
         // V2.24.0 T1.5：capabilities 白名单校验后落库（jsonb 经 typeHandler 写字符串）
         entity.setCapabilities(serializeCapabilities(req.getCapabilities(), req.getProviderType()));
-        // V2.24.0 R4：fallback 链（仅编辑模式提交；列表成员必须是已存在的 chat 模型且排除自身）
+        // V2.24.0 R4：fallback 链（仅编辑模式提交）——成员校验：必须是已存在的 chat 模型、排除自身、去重保序；
+// 否则运行时链切换到未知模型只会报"未知模型 ID"（配置时拦截，对齐 openclaw models set 的 catalog 校验语义）
         if (req.getFallbackNames() != null) {
             String self = entity.getName();
-            java.util.List<String> chain = req.getFallbackNames().stream()
-                    .filter(n -> !n.equals(self))
-                    .toList();
+            java.util.Set<String> existingChat = providerMapper.selectList(new LambdaQueryWrapper<LlmProvider>()
+                            .eq(LlmProvider::getProviderType, "chat")).stream()
+                    .map(LlmProvider::getName).collect(java.util.stream.Collectors.toSet());
+            java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+            for (String n : req.getFallbackNames()) {
+                if (n == null || n.isBlank()) {
+                    continue;
+                }
+                if (n.equals(self)) {
+                    throw new IllegalArgumentException("回退链不能包含自身: " + n);
+                }
+                if (!existingChat.contains(n)) {
+                    throw new IllegalArgumentException("回退链成员不存在或非 chat 模型: " + n
+                            + "（可用: " + String.join(", ", existingChat) + "）");
+                }
+                seen.add(n);
+            }
+            java.util.List<String> chain = new java.util.ArrayList<>(seen);
+            // 注意：updateById 忽略 null 字段——清空链必须写 "[]" 而非 null（与 pin 清除同款坑）
             try {
-                entity.setFallbackNames(chain.isEmpty() ? null
-                        : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(chain));
+                entity.setFallbackNames(chain.isEmpty()
+                        ? "[]" : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(chain));
             } catch (Exception e) {
                 log.warn("fallbackNames 序列化失败（跳过）：{}", e.getMessage());
             }
