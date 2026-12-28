@@ -5,7 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v2.23.0] - 2026-12-25（编排运行时对标升级：MA 记忆管线 + CP 压缩 + SC 调度 + n8n 静默后台）
+## [v2.24.0] - 2026-12-28（模型管理能力升级：Model Hub M1+M2 + R4 failover + R5 pin 严格性）
+
+### Added（模型能力与目录，对标 OpenClaw Model Hub）
+- **capabilities 库表化**（V27 迁移）：`llm_provider.capabilities` jsonb 数组（text/image/audio/video/tool_call/reasoning）；vision 校验改读 DB 动态生效（不重启）；yml `capability` 降级为兜底种子；`mode` 脏值清理（运行时不再读，分类职责在 provider_type）
+- **内置模型目录**（`model-catalog.json`，40 条模式）：glm/gpt/claude/gemini/qwen/deepseek/doubao/bge 系列——新增模型按 ref 前缀/通配匹配自动预填能力（零输入体验），`GET /api/settings/catalog/resolve`
+- **供应商目录同步**：`POST /api/settings/providers/{id}/sync-catalog` 调 OpenAI 兼容 `/v1/models` 拉全量模型逐条预填
+- **模型能力编辑**：设置页 chat 模型 capabilities 多选框 + 卡片能力徽标（多模态绿色高亮）+ i18n
+
+### Added（故障转移与模型选择）
+- **fallback 链 + 429 闸门**（V28 迁移 `llm_provider.fallback_names`）：进程内 per-model 冷却（Retry-After 解析、指数退避、60s fail-fast 上限）；错误分类 TRANSIENT/FATAL；瞬时错误沿链自动切换并公告 `[模型切换]`；恢复后自动切回公告 `[模型恢复]`（每状态变化一次）——对齐 openclaw model-failover 第二级
+- **会话 pin 严格性分级**（V28 `chat_session.pinned_model`）：`POST /api/chat/session/{id}/model-pin`（owner/admin）；用户手选=严格（失败报错不静默回退），default=跟随 fallback 链——对齐 openclaw 选择来源四态语义；前端切换已有会话的模型弹确认
+- **fallback 链成员校验**：保存时拦截不存在/自身/非 chat 成员（错误带可用列表）、去重保序；清链写 `[]`（updateById 忽略 null 坑修复）
+
+### Fixed
+- unpin 无效：updateById 忽略 null 字段，改 LambdaUpdateWrapper 显式 set null（故障注入冒烟暴露）
+- 用户消息附件可见性：doc_names jsonb 落库（V26）+ 用户气泡 chips 渲染（刷新后仍可见）；用户消息 imageUrls 落库回放
+- `/chat/stream/session` 附件漏传（V2.22.1 只接了 /chat/stream 与 /chat/smart）——三入口附件语义对齐
+
+### 附近端线（gewu-web）
+- V2.22.2 线：生成态交互对标 openclaw steer（输入框保持可编辑/发送变停止/Enter 注入）、Up/Down 输入历史回溯（dbb8c60）
+- V2.24.0 前端：capabilities 多选/徽标、目录预填防抖、fallback 链编辑、pin 接线（782f409）
 
 ### Added（MA 记忆管线，对标 OpenClaw memory-core，写路径与回复路径分离）
 - **origin 来源闭集**（V25 迁移）：`memory_entry.origin` = manual/agent/untrusted/system 四类（分类保守：来源不明按 untrusted，绝不默认 agent）；存量 source→origin 回填
@@ -34,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Tests
 - 全量回归 540 全绿（基线 512 + MA 16 + SC 8 + N 4）
 
+## [v2.23.0] - 2026-12-25（编排运行时对标升级：MA 记忆管线 + CP 压缩 + SC 调度 + n8n 静默后台）
 ## [v2.22.2] - 2026-12-25
 
 > 段号校正（2026-12-25 收口）：本段内容原记为 v2.22.1，实际发版 tag 为 **v2.22.2**（2026-12-25 打于 `7da1727`）；v2.22.1 空缺不补——前端 UI 升级线（antd v4 等）随本段一并涵盖。
