@@ -77,6 +77,12 @@ public class LlmProvider implements Serializable {
     private String capabilities;
 
     /**
+     * V2.24.0 R4 T4.1：fallback 链（jsonb 有序模型 name 列表；chat 行用；NULL=无回退）
+     */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String fallbackNames;
+
+    /**
      * 随机性 0-2（chat 专用）
      */
     private BigDecimal temperature;

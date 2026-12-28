@@ -72,6 +72,9 @@ public class AgentService implements SubAgentRunner {
     private final AgentRegistry agentRegistry;
     private final LangChain4jConfig langChain4jConfig;
     private final LlmMonitorService llmMonitorService;
+    // V2.24.0 R4：模型级 failover（429 闸门 + fallback 链 + auto fallback 状态机）
+    private final ModelFailoverService modelFailoverService;
+    private final com.gewu.module.setting.service.LlmProviderService llmProviderService;
     // P8a 编排层：会话模式落库（chat 链路同源）
     private final ChatMessageService chatMessageService;
     private final ChatSessionService chatSessionService;
@@ -631,6 +634,8 @@ public class AgentService implements SubAgentRunner {
         }
 
         final String docSystemContextFinal = docSystemContext;
+        // V2.24.0 R4：跨迭代记录实际生效模型（fallback 切换后供 max-iter 中止路径落库/事件引用）
+        final java.util.concurrent.atomic.AtomicReference<String> effectiveModelRef = new java.util.concurrent.atomic.AtomicReference<>(targetModel);
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
             // V2.17.x/M-7：标记 run 进行中（会话新消息改走 steering 通道而非并发新 run）
@@ -911,29 +916,102 @@ public class AgentService implements SubAgentRunner {
                             .build();
 
                     // 流式调用：delta 逐 token 推送；onCompleteResponse 拿完整 AiMessage（含工具请求）继续循环
+                    // V2.24.0 R4：failover 包裹——TRANSIENT 错误沿 fallback 链切换重试（会话 pin 时严格报错不回退）
                     StringBuilder partialBuf = new StringBuilder();
                     CompletableFuture<ChatResponse> future = new CompletableFuture<>();
-                    StreamingChatModel streamingModel = langChain4jConfig.getStreamingChatModel(targetModel);
-                    streamingModel.chat(request, new StreamingChatResponseHandler() {
-                        @Override
-                        public void onPartialResponse(String partialResponse) {
-                            if (partialResponse != null && !partialResponse.isEmpty()) {
-                                partialBuf.append(partialResponse);
-                                sink.next(AgentStreamResponse.delta(partialResponse, iterNum));
+                    ChatResponse response;
+                    String effectiveModel = targetModel;
+                    effectiveModelRef.set(effectiveModel); // 初始值；fallback 成功后更新
+                    {
+                        String pin = sessionId != null ? chatSessionService.getPinnedModel(sessionId) : null;
+                        java.util.List<String> chain = (pin == null || pin.isBlank())
+                                ? llmProviderService.resolveFallbackChain(targetModel) : java.util.List.of();
+                        String attemptModel = targetModel;
+                        int attempts = 0;
+                        while (true) {
+                            if (modelFailoverService.isCoolingDown(attemptModel)) {
+                                long waitMs = modelFailoverService.cooldownRemainingMs(attemptModel);
+                                log.info("[Failover] {} 冷却中（剩 {}ms），跳过", attemptModel, waitMs);
+                                attemptModel = modelFailoverService.nextCandidate(attemptModel, chain);
+                                if (attemptModel == null) {
+                                    throw new IllegalStateException("模型 " + targetModel + " 在冷却期且 fallback 链不可用，请稍后重试（恢复约 " + (waitMs / 1000) + "s）");
+                                }
+                                continue;
+                            }
+                            CompletableFuture<ChatResponse> f = new CompletableFuture<>();
+                            StringBuilder pbuf = new StringBuilder();
+                            StreamingChatModel streamingModel = langChain4jConfig.getStreamingChatModel(attemptModel);
+                            streamingModel.chat(request, new StreamingChatResponseHandler() {
+                                @Override
+                                public void onPartialResponse(String partialResponse) {
+                                    if (partialResponse != null && !partialResponse.isEmpty()) {
+                                        pbuf.append(partialResponse);
+                                        sink.next(AgentStreamResponse.delta(partialResponse, iterNum));
+                                    }
+                                }
+
+                                @Override
+                                public void onCompleteResponse(ChatResponse completeResponse) {
+                                    f.complete(completeResponse);
+                                }
+
+                                @Override
+                                public void onError(Throwable error) {
+                                    f.completeExceptionally(error);
+                                }
+                            });
+                            try {
+                                response = f.join();
+                                effectiveModel = attemptModel;
+                                effectiveModelRef.set(attemptModel);
+                                partialBuf.append(pbuf);
+                                modelFailoverService.markHealthy(attemptModel);
+                                // auto fallback：原模型恢复 → 切回并公告一次
+                                var fb = sessionId != null ? modelFailoverService.currentFallback(sessionId) : null;
+                                if (fb != null && attemptModel.equals(fb.originalModel())) {
+                                    String origin = modelFailoverService.clearFallback(sessionId);
+                                    sink.next(AgentStreamResponse.thought("[模型恢复] 主模型 " + origin + " 已恢复，本轮已切回", iterNum));
+                                    log.info("[Failover] 会话 {} 主模型 {} 恢复切回", sessionId, origin);
+                                }
+                                break;
+                            } catch (Exception callError) {
+                                var cls = modelFailoverService.classify(callError);
+                                if (cls == ModelFailoverService.ErrorClass.FATAL || (pin != null && !pin.isBlank())) {
+                                    // FATAL 或用户 pin 严格模型：不回退直接报
+                                    throw callError;
+                                }
+                                attempts++;
+                                if (attempts >= modelFailoverService.maxAttempts()) {
+                                    throw callError;
+                                }
+                                long retryAfterMs = modelFailoverService.isRateLimit(callError)
+                                        ? modelFailoverService.extractRetryAfterMs(callError) : -1;
+                                boolean cooled = modelFailoverService.cooldown(attemptModel, retryAfterMs);
+                                String next = modelFailoverService.nextCandidate(attemptModel, chain);
+                                log.warn("[Failover] {} 第 {} 次失败（{}），切换到 {}", attemptModel, attempts,
+                                        cls == ModelFailoverService.ErrorClass.TRANSIENT ? "瞬时" : "致命", next);
+                                if (next == null) {
+                                    throw callError;
+                                }
+                                if (attemptModel.equals(targetModel)) {
+                                    // 首次 fallback：记录状态（后续请求 reprobe 恢复切回）
+                                    if (sessionId != null) {
+                                        modelFailoverService.recordFallback(sessionId, targetModel, next);
+                                    }
+                                    sink.next(AgentStreamResponse.thought("[模型切换] " + attemptModel + " 暂不可用，已切换至 " + next + " 继续", iterNum));
+                                    if (sessionId != null) {
+                                        modelFailoverService.markAnnounced(sessionId);
+                                    }
+                                }
+                                attemptModel = next;
+                                // 冷却失败（wait 超上限）→ fail-fast
+                                if (!cooled && modelFailoverService.isRateLimit(callError)) {
+                                    long wait = modelFailoverService.extractRetryAfterMs(callError);
+                                    throw new IllegalStateException("模型 " + attemptModel + " 触发限流，恢复时间较长（约 " + (wait / 1000) + "s），请稍后重试");
+                                }
                             }
                         }
-
-                        @Override
-                        public void onCompleteResponse(ChatResponse completeResponse) {
-                            future.complete(completeResponse);
-                        }
-
-                        @Override
-                        public void onError(Throwable error) {
-                            future.completeExceptionally(error);
-                        }
-                    });
-                    ChatResponse response = future.join();
+                    }
                     long latency = System.currentTimeMillis() - startTime;
 
                     AiMessage aiMessage = response.aiMessage();
@@ -943,7 +1021,7 @@ public class AgentService implements SubAgentRunner {
                     totalOutputTokens.addAndGet(outputTokens);
 
                     llmMonitorService.asyncRecordCall(
-                            sessionId, targetModel, finalAgentId != null ? "agent:" + finalAgentId : "agent-smart",
+                            sessionId, effectiveModel, finalAgentId != null ? "agent:" + finalAgentId : "agent-smart",
                             inputTokens, outputTokens, latency,
                             "success", null,
                             AgentTextUtils.truncate(userMessage, 200),
@@ -957,10 +1035,10 @@ public class AgentService implements SubAgentRunner {
                         // V2.16.0 引证防线①：剥离越界 [n]（幻觉引用）——done/留档/前端同源一致
                         text = stripOutOfRangeCitations(text, evidenceCount.get());
                         if (sessionMode) {
-                            persistAssistantExchange(sessionId, userId, targetModel, text,
+                            persistAssistantExchange(sessionId, userId, effectiveModel, text,
                                     totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
                         }
-                        sink.next(AgentStreamResponse.done(text, iterNum, toolsUsed, targetModel,
+                        sink.next(AgentStreamResponse.done(text, iterNum, toolsUsed, effectiveModel,
                                 totalInputTokens.get(), totalOutputTokens.get()));
                         sink.complete();
                         return;
@@ -987,11 +1065,11 @@ public class AgentService implements SubAgentRunner {
                                     "[循环守卫] 工具 '%s' 以相同参数重复调用 %d 次，终止本轮执行防死循环。",
                                     req.name(), repeat);
                             log.warn("[F1] {} sessionId={}", msg, sessionId);
-                            sink.next(AgentStreamResponse.done(msg, iterNum, toolsUsed, targetModel,
+                            sink.next(AgentStreamResponse.done(msg, iterNum, toolsUsed, effectiveModel,
                                     totalInputTokens.get(), totalOutputTokens.get()));
                             sink.complete();
                             if (sessionMode) {
-                                persistAssistantExchange(sessionId, userId, targetModel, msg,
+                                persistAssistantExchange(sessionId, userId, effectiveModel, msg,
                                         totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
                             }
                             return;
@@ -1074,7 +1152,7 @@ public class AgentService implements SubAgentRunner {
                 // V2.16.0 引证防线①：统一剥离（该文案无引用，幂等无害）
                 limitText = stripOutOfRangeCitations(limitText, evidenceCount.get());
                 if (sessionMode) {
-                    persistAssistantExchange(sessionId, userId, targetModel, limitText,
+                    persistAssistantExchange(sessionId, userId, effectiveModelRef.get(), limitText,
                             totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
                 }
                 sink.next(AgentStreamResponse.done(

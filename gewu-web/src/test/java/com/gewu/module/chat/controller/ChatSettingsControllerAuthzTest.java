@@ -50,6 +50,7 @@ class ChatSettingsControllerAuthzTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new ChatSettingsController(
                         conversationService, contextCompactService, userSettingService,
+                        mock(com.gewu.module.chat.service.ChatSessionService.class),
                         langChain4jConfig, usageQuotaService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

@@ -52,6 +52,11 @@ public class LlmProviderSaveRequest {
 private java.util.List<String> capabilities;
 
     /**
+     * V2.24.0 R4：fallback 链（有序模型 name 列表，仅编辑模式提交）
+     */
+    private java.util.List<String> fallbackNames;
+
+    /**
      * chat 专用，0-2
      */
     private BigDecimal temperature;

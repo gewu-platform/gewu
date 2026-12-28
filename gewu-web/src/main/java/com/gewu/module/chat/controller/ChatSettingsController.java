@@ -38,6 +38,8 @@ public class ChatSettingsController {
     private final ConversationService conversationService;
     private final ContextCompactService contextCompactService;
     private final UserSettingService userSettingService;
+    // V2.24.0 R5：会话 pin 模型（用户手选严格性分级）
+    private final com.gewu.module.chat.service.ChatSessionService chatSessionService;
     private final LangChain4jConfig langChain4jConfig;
     private final UsageQuotaService usageQuotaService;
 
@@ -140,6 +142,38 @@ public class ChatSettingsController {
         response.put("newModel", modelId);
         response.put("modelName", config.getModelName());
         return R.success("模型切换成功", response);
+    }
+
+    /**
+     * V2.24.0 R5 T5.3：会话模型 pin/unpin（用户手选=严格：该模型失败不回退；default=跟随 fallback 链）。
+     * 会话归属校验：owner 或 admin。
+     */
+    @PostMapping("/session/{sessionId}/model-pin")
+    public R<Map<String, Object>> pinSessionModel(@PathVariable String sessionId,
+                                                   @RequestBody Map<String, String> request) {
+        var session = chatSessionService.getSession(sessionId);
+        if (session == null) {
+            throw new BizException(ErrorCode.NOT_FOUND.getCode(), "会话不存在");
+        }
+        boolean admin = usageQuotaService.isCurrentUserAdmin();
+        Long uid = usageQuotaService.resolveCurrentUserId();
+        if (!admin && !uid.equals(session.getUserId())) {
+            throw new BizException(403, "仅会话所有者可设置模型 pin");
+        }
+        String modelId = request.get("modelId"); // null/"default" = 清除 pin
+        if (modelId != null && !"default".equals(modelId)) {
+            LangChain4jConfig.ModelConfig config = langChain4jConfig.getModels().get(modelId);
+            if (config == null) {
+                throw new BizException(ErrorCode.BAD_REQUEST.getCode(), "未知模型 ID: " + modelId);
+            }
+            chatSessionService.setPinnedModel(sessionId, modelId);
+        } else {
+            chatSessionService.setPinnedModel(sessionId, null);
+        }
+        Map<String, Object> response = new HashMap<>();
+        response.put("sessionId", sessionId);
+        response.put("pinnedModel", "default".equals(modelId) ? null : modelId);
+        return R.success("模型 pin 已更新", response);
     }
 
     /**

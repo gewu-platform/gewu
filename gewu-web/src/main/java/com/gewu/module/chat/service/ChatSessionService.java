@@ -73,6 +73,27 @@ public class ChatSessionService extends ServiceImpl<ChatSessionMapper, ChatSessi
     }
 
     /**
+     * V2.24.0 R5 T5.2：会话 pin 模型（用户手选；NULL=跟随默认 fallback 链）。
+     * pin 存在且失败 → 严格报错不回退（AgentService failover 分支）。
+     */
+    public String getPinnedModel(String sessionId) {
+        ChatSession s = getSession(sessionId);
+        return s != null ? s.getPinnedModel() : null;
+    }
+
+    /**
+     * V2.24.0 R5 T5.2：写入/清除会话 pin（null = 清除，跟随默认链）
+     */
+    public void setPinnedModel(String sessionId, String pinnedModel) {
+        ChatSession s = getSession(sessionId);
+        if (s == null) {
+            throw new IllegalArgumentException("会话不存在: " + sessionId);
+        }
+        s.setPinnedModel(pinnedModel);
+        baseMapper.updateById(s);
+    }
+
+    /**
      * 更新会话
      */
     @Transactional

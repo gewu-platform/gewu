@@ -44,6 +44,11 @@ public class LlmProviderView {
  */
 private java.util.List<String> capabilities;
 
+/**
+ * V2.24.0 R4：fallback 链（编辑回填）
+ */
+private java.util.List<String> fallbackNames;
+
     private BigDecimal temperature;
 
     private Integer maxTokens;

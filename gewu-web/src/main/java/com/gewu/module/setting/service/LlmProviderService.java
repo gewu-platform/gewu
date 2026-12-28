@@ -169,6 +169,19 @@ public class LlmProviderService {
         entity.setDescription(req.getDescription());
         // V2.24.0 T1.5：capabilities 白名单校验后落库（jsonb 经 typeHandler 写字符串）
         entity.setCapabilities(serializeCapabilities(req.getCapabilities(), req.getProviderType()));
+        // V2.24.0 R4：fallback 链（仅编辑模式提交；列表成员必须是已存在的 chat 模型且排除自身）
+        if (req.getFallbackNames() != null) {
+            String self = entity.getName();
+            java.util.List<String> chain = req.getFallbackNames().stream()
+                    .filter(n -> !n.equals(self))
+                    .toList();
+            try {
+                entity.setFallbackNames(chain.isEmpty() ? null
+                        : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(chain));
+            } catch (Exception e) {
+                log.warn("fallbackNames 序列化失败（跳过）：{}", e.getMessage());
+            }
+        }
     }
 
     /**
@@ -227,6 +240,13 @@ public class LlmProviderService {
         v.setDimension(entity.getDimension());
         v.setMode(entity.getMode());
         v.setCapabilities(parseCapabilities(entity.getCapabilities()));
+        // V2.24.0 R4：fallback 链回填
+        if (entity.getFallbackNames() != null && !entity.getFallbackNames().isBlank()) {
+            try {
+                v.setFallbackNames(new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                        entity.getFallbackNames(), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {}));
+            } catch (Exception e) { /* 解析失败不回填 */ }
+        }
         v.setTemperature(entity.getTemperature());
         v.setMaxTokens(entity.getMaxTokens());
         v.setDescription(entity.getDescription());
@@ -254,6 +274,27 @@ public class LlmProviderService {
             return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(effective);
         } catch (Exception e) {
             throw new IllegalArgumentException("capabilities 序列化失败", e);
+        }
+    }
+
+    /**
+     * V2.24.0 R4：按模型 name 读 fallback 链（jsonb 数组；无配置/非 chat 行返回空）
+     */
+    public java.util.List<String> resolveFallbackChain(String modelId) {
+        if (modelId == null || modelId.isBlank()) {
+            return java.util.List.of();
+        }
+        LlmProvider p = providerMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<LlmProvider>()
+                .eq(LlmProvider::getName, modelId)
+                .eq(LlmProvider::getProviderType, "chat"));
+        if (p == null || p.getFallbackNames() == null || p.getFallbackNames().isBlank()) {
+            return java.util.List.of();
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                    p.getFallbackNames(), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() {});
+        } catch (Exception e) {
+            return java.util.List.of();
         }
     }
 

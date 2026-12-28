@@ -42,6 +42,11 @@ public class ChatSession implements Serializable {
     private String model;
 
     /**
+     * V2.24.0 R5 T5.1：会话 pin 模型（用户手选，严格语义：失败不回退；NULL=跟随默认 fallback 链）
+     */
+    private String pinnedModel;
+
+    /**
      * 系统提示词 - 角色设定和对话规则
      */
     private String systemPrompt;

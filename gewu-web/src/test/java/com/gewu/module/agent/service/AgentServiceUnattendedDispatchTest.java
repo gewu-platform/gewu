@@ -70,6 +70,8 @@ class AgentServiceUnattendedDispatchTest {
 
         service = new AgentService(
                 toolRegistry, agentRegistry, langChain4jConfig, mock(LlmMonitorService.class),
+                mock(com.gewu.module.agent.service.ModelFailoverService.class),
+                mock(com.gewu.module.setting.service.LlmProviderService.class),
                 mock(ChatMessageService.class), mock(ChatSessionService.class), mock(TokenUsageService.class),
                 mock(KnowledgeBaseService.class), mock(ContextCompactService.class), mock(MemoryService.class),
                 mock(SubAgentLifecyclePublisher.class), mock(AgentKnowledgeScopeResolver.class),
