@@ -82,9 +82,18 @@ public class ChatSessionService extends ServiceImpl<ChatSessionMapper, ChatSessi
     }
 
     /**
-     * V2.24.0 R5 T5.2：写入/清除会话 pin（null = 清除，跟随默认链）
+     * V2.24.0 R5 T5.2：写入/清除会话 pin（null = 清除，跟随默认链）。
+     * 注意：MyBatis-Plus updateById 忽略 null 字段——清除 pin 必须用 UpdateWrapper 显式 set null。
      */
     public void setPinnedModel(String sessionId, String pinnedModel) {
+        if (pinnedModel == null) {
+            com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ChatSession> uw =
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ChatSession>()
+                            .eq(ChatSession::getId, sessionId)
+                            .set(ChatSession::getPinnedModel, null);
+            baseMapper.update(null, uw);
+            return;
+        }
         ChatSession s = getSession(sessionId);
         if (s == null) {
             throw new IllegalArgumentException("会话不存在: " + sessionId);
