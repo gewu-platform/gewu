@@ -79,6 +79,8 @@ public class ProviderConnectivityService {
     private Map<String, Object> testChat(LlmProvider p, String apiKey) {
         // 独立短超时实例，与运行时模型实例隔离
         // 探针构建：thinking 压制对齐工厂（doubao-seed 系列不开 thinking 才回 content）
+        // V2.24.0 修复：maxTokens 16 对 thinking 模型不够——推理耗尽 token 预算后 content 为空，
+        // probe 误报「回复: (空)」且 success=true（2026-12-28 实测）；提升到 512 并把空回复判为失败。
         Map<String, Object> custom = new HashMap<>();
         custom.put("thinking", Map.of("type", "disabled"));
         ChatModel probe = OpenAiChatModel.builder()
@@ -88,16 +90,20 @@ public class ProviderConnectivityService {
                 .temperature(0.0)
                 .timeout(Duration.ofSeconds(30))
                 .maxRetries(0)
-                .maxTokens(16)
+                .maxTokens(512)
                 .defaultRequestParameters(OpenAiChatRequestParameters.builder().customParameters(custom).build())
                 .logRequests(false)
                 .logResponses(false)
                 .build();
         String answer = probe.chat(java.util.List.of(UserMessage.from("回复OK 两个字母即可"))).aiMessage().text();
         Map<String, Object> ok = new HashMap<>();
+        if (answer == null || answer.isBlank()) {
+            ok.put("success", false);
+            ok.put("message", "连通正常但模型返回空内容（常见原因：thinking 模型 token 预算被推理耗尽，或上游渠道异常）");
+            return ok;
+        }
         ok.put("success", true);
-        ok.put("message", "对话模型连通正常，回复: " + (answer == null ? "(空)" :
-                answer.substring(0, Math.min(20, answer.length()))));
+        ok.put("message", "对话模型连通正常，回复: " + answer.substring(0, Math.min(20, answer.length())));
         return ok;
     }
 

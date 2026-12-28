@@ -57,7 +57,9 @@ jobs:
         run: |
           ok=false
           for i in 1 2 3 4; do
-            mvn -B -q package -DskipTests && ok=true && break
+            # V2.24.0 教训（2026-12-28）：无 clean 的 incremental 编译静默跳过 gewu-client 模块重编——
+            # 运行时 jar 里是旧 LangChain4jConfig，thinking/capabilities 全部失效（对话空回复根因）。构建必须 clean。
+            mvn -B -q clean package -DskipTests && ok=true && break
             echo "::warning::package attempt $i failed (likely Maven Central 429)"
             # run #186 后记：被 429 打成 absent 负缓存的不止 jar-plugin——
             # 清扫所有 plugins 目录下的 .lastUpdated/_remote.repositories 残留 + 常见被污染插件目录
