@@ -33,6 +33,8 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    // V3.0.0 R2 T2.4：租户上下文过滤器（必须挂在 JWT 认证之后——SecurityContext 就绪才查库设上下文）
+    private final com.gewu.infrastructure.tenant.TenantContextFilter tenantContextFilter;
 
     /**
      * 密码编码器
@@ -40,6 +42,18 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    /**
+     * V3.0.0 R2 T2.4：禁用 TenantContextFilter 的 servlet 自动注册——它只应跑在 Security 链内
+     * （JWT 认证之后，见 filterChain.addFilterAfter）
+     */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<com.gewu.infrastructure.tenant.TenantContextFilter>
+            tenantContextFilterRegistration(com.gewu.infrastructure.tenant.TenantContextFilter filter) {
+        var reg = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
     }
 
     /**
@@ -117,7 +131,9 @@ public class SecurityConfig {
                 .disable()
             )
             // 添加JWT过滤器
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            // V3.0.0 R2 T2.4：租户上下文设置在 JWT 认证之后（SecurityContext 就绪）
+            .addFilterAfter(tenantContextFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
