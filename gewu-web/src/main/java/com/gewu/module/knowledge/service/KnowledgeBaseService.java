@@ -58,6 +58,9 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
     private final KnowledgeIndexingService indexingService;
     /** V2.14.0 R1：库实体 Mapper（resolveLibraryDocumentIds 存在性校验；V2.15.0 R3 分组） */
     private final com.gewu.module.knowledge.mapper.KnowledgeLibraryMapper libraryMapper;
+    // V3.0.0 R3.6：库级 ACL
+    private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
+    private final com.gewu.module.knowledge.service.KnowledgeLibraryAclService knowledgeLibraryAclService;
     /** V2.15.0 R1：独立向量表 Mapper（分组向量召回 + 维度解析） */
     private final com.gewu.module.knowledge.mapper.DocumentChunkVectorMapper vectorMapper;
     /** V2.5.0 M1.1.1：文件统一存 MinIO；库表仅存 object key */
@@ -364,6 +367,21 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                                                                Integer topK, Double thresholdOverride) {
         if (kbIds == null || kbIds.isEmpty()) {
             return List.of();
+        }
+        // V3.0.0 R3.6：库级 ACL 检索准入（逐库断言可读；上下文/调用方信息经 SecurityContext 解析；
+        // 平台管理员与租户管理员全量）——失败旁路语义不适用：不可读必须拒绝（防跨 ACL 取数）
+        try {
+            var auth = org.springframework.security.core.context.SecurityContextHolder
+                    .getContext().getAuthentication();
+            String username = auth != null ? auth.getName() : null;
+            boolean manager = usageQuotaService != null && usageQuotaService.isCurrentUserAdmin();
+            for (String kbId : kbIds) {
+                knowledgeLibraryAclService.assertReadable(kbId, username, manager);
+            }
+        } catch (com.gewu.common.BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("[R3.6] ACL 准入校验异常（放行，按现状语义）：{}", e.getMessage());
         }
         int limit = topK != null && topK > 0 ? topK : TOP_K;
         int candidateLimit = limit * 2;

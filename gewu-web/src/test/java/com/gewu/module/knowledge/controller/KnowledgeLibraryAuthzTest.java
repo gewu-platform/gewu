@@ -45,7 +45,8 @@ class KnowledgeLibraryAuthzTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new KnowledgeLibraryController(
-                        libraryService, usageQuotaService))
+                        libraryService, usageQuotaService,
+                        mock(com.gewu.module.knowledge.service.KnowledgeLibraryAclService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

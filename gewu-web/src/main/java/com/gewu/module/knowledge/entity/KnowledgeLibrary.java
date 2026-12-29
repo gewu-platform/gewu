@@ -40,6 +40,9 @@ public class KnowledgeLibrary {
 
     /** 创建人 */
     private String createdBy;
+    
+    /** V3.0.0 R3.6：可见性 all（租户内全可见，默认）/ creator（仅创建人）/ shared（创建人+显式共享） */
+    private String visibility;
 
     private LocalDateTime createTime;
 

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import static org.mockito.Mockito.mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -76,7 +77,8 @@ class HybridSearchGroupingTest {
         // 构造器字段序：modelProviderService/chunkMapper/indexingService/libraryMapper/
         // vectorMapper(V2.15.0 新增)/fileStorage/rerankService
         service = new KnowledgeBaseService(modelProviderService, chunkMapper, indexingService,
-                libraryMapper, vectorMapper, fileStorage, rerankService);
+                libraryMapper, mock(com.gewu.module.monitor.service.UsageQuotaService.class),
+                mock(com.gewu.module.knowledge.service.KnowledgeLibraryAclService.class), vectorMapper, fileStorage, rerankService);
         ReflectionTestUtils.setField(service, "similarityThreshold", 0.3);
         ReflectionTestUtils.setField(service, "bm25OrFallback", true);
 

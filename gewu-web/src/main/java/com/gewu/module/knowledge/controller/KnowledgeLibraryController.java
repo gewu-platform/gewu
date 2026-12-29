@@ -3,6 +3,7 @@ package com.gewu.module.knowledge.controller;
 import com.gewu.common.R;
 import com.gewu.module.knowledge.entity.KnowledgeLibrary;
 import com.gewu.module.knowledge.service.KnowledgeLibraryService;
+import com.gewu.module.knowledge.service.KnowledgeLibraryAclService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,8 @@ public class KnowledgeLibraryController {
     private final KnowledgeLibraryService libraryService;
     /** P0/sec-08：归属校验依赖的权限工具 */
     private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
+    // V3.0.0 R3.6：库级 ACL
+    private final KnowledgeLibraryAclService aclService;
 
     /**
      * P0/sec-08：库更新仅创建人或 ADMIN
@@ -128,7 +131,41 @@ public class KnowledgeLibraryController {
 
     @GetMapping("/list")
     public R<List<KnowledgeLibrary>> list() {
-        return R.success(libraryService.listLibraries());
+        // V3.0.0 R3.6：库级 ACL——按可见性过滤（管理员/租户管理员全量，其余按 all/creator/shared）
+        boolean manager = usageQuotaService.isCurrentUserAdmin();
+        String username = currentUsername();
+        var visible = aclService.visibleLibraryIds(username, manager);
+        var all = libraryService.listLibraries();
+        var filtered = visible == null ? all
+                : all.stream().filter(lib -> visible.contains(lib.getId())).toList();
+        return R.success(filtered);
+    }
+
+    /** V3.0.0 R3.6：设置库可见性（创建人或管理员） */
+    @PutMapping("/{id}/visibility")
+    public R<Void> setVisibility(@PathVariable String id, @RequestBody Map<String, String> body) {
+        aclService.setVisibility(id, body.get("visibility"), currentUsername(),
+                usageQuotaService.isCurrentUserAdmin());
+        return R.success(null);
+    }
+
+    /** V3.0.0 R3.6：显式共享/取消共享（创建人或管理员） */
+    @PostMapping("/{id}/share")
+    public R<Void> share(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        Long targetUserId = body.get("userId") != null ? Long.valueOf(String.valueOf(body.get("userId"))) : null;
+        boolean revoke = Boolean.parseBoolean(String.valueOf(body.getOrDefault("revoke", "false")));
+        if (targetUserId == null) {
+            throw new com.gewu.common.BizException(400, "userId 必填");
+        }
+        aclService.share(id, targetUserId, revoke, currentUsername(),
+                usageQuotaService.isCurrentUserAdmin());
+        return R.success(null);
+    }
+
+    /** V3.0.0 R3.6：共享清单（管理视图） */
+    @GetMapping("/{id}/share")
+    public R<List<com.gewu.module.knowledge.entity.KnowledgeLibraryShare>> shares(@PathVariable String id) {
+        return R.success(aclService.shares(id));
     }
 
     @GetMapping("/{id}")
