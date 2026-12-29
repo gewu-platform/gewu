@@ -141,6 +141,12 @@ public class AgentRegistry {
     /**
      * 获取 Agent（缓存 → DB）
      */
+    /** V3.0.0 R9 T9.4：Agent 是否受限（requires_authorization=1 需授权） */
+    public boolean isRestricted(String id) {
+        AgentDefinitionEntity e = agentDefinitionMapper.selectById(id);
+        return e != null && Integer.valueOf(1).equals(e.getRequiresAuthorization());
+    }
+
     public AgentDefinition get(String id) {
         AgentDefinition definition = agentCache.get(id);
         if (definition != null) {

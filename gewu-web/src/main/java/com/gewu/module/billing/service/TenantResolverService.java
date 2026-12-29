@@ -27,6 +27,7 @@ public class TenantResolverService {
 
     private final TenantMapper tenantMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final com.gewu.module.user.mapper.UserMapper userMapper;
 
     /**
      * 解析用户归属租户：查库（T2.3 隔离判定以库内为准）。
@@ -69,5 +70,28 @@ public class TenantResolverService {
             log.warn("[R2] 租户管理员判定降级（查库失败）：userId={}, err={}", userId, e.getMessage());
         }
         return false;
+    }
+
+    /**
+     * V3.0.0 R9 T9.4：按 username 查角色 code 集合（ROLE 型授权判定用；查库失败降级空集）。
+     * 内部先解析 userId（username → sys_user.id）。
+     */
+    public java.util.List<String> rolesOf(String username) {
+        if (username == null || username.isBlank()) {
+            return java.util.List.of();
+        }
+        try {
+            var user = userMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.user.entity.User>()
+                    .eq(com.gewu.module.user.entity.User::getUsername, username)
+                    .last("LIMIT 1"));
+            if (user == null) {
+                return java.util.List.of();
+            }
+            var codes = sysUserRoleMapper.selectRoleCodesByUserId(user.getId());
+            return codes != null ? codes : java.util.List.of();
+        } catch (Exception e) {
+            log.warn("[R9] 角色查询降级：username={}, err={}", username, e.getMessage());
+            return java.util.List.of();
+        }
     }
 }

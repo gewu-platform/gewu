@@ -49,6 +49,9 @@ public class AgentChatController {
     private final UsageQuotaService usageQuotaService;
     // V3.0.0 R1 T1.3：余额预检
     private final com.gewu.module.billing.service.TenantBillingService billingService;
+    // V3.0.0 R9 T9.4：Agent 授权闸门
+    private final com.gewu.module.agent.service.AgentGrantService agentGrantService;
+    private final com.gewu.module.agent.registry.AgentRegistry agentRegistry;
 
     /**
      * Agent 对话（核心）：agentId 指定走定义，否则带全量工具
@@ -66,6 +69,8 @@ public class AgentChatController {
 
         AgentResult result;
         if (request.getAgentId() != null && !request.getAgentId().isBlank()) {
+            // V3.0.0 R9 T9.4：受限 Agent 授权闸门（查库判定，未授权拒绝）
+            assertAgentGrant(request.getAgentId());
             result = agentService.chatWithAgent(request.getAgentId(), request.getMessage(), currentUserId);
         } else {
             result = agentService.chatSmart(request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId);
@@ -104,6 +109,8 @@ public class AgentChatController {
         usageQuotaService.checkQuota(currentUserId);
         // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
         billingService.precheck(billingService.currentTenantId());
+        // V3.0.0 R9 T9.4：受限 Agent 授权闸门（smart 入口同样校验 agentId）
+        assertAgentGrant(request.getAgentId());
         AgentResult result = agentService.chatSmart(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId,
                 request.getImageKeys(), request.getFileKeys());
@@ -126,6 +133,8 @@ public class AgentChatController {
         billingService.precheck(billingService.currentTenantId());
         log.info("Agent 流式请求：agentId={}, modelId={}, messageLength={}",
                 request.getAgentId(), request.getModelId(), request.getMessage().length());
+        // V3.0.0 R9 T9.4：受限 Agent 授权闸门（查库判定，未授权拒绝）
+        assertAgentGrant(request.getAgentId());
 
         // P0/IDOR：携带 sessionId 的请求必须做归属校验（对齐 /chat/stream/session 闸门语义）
         if (request.getSessionId() != null && !request.getSessionId().isBlank()) {
@@ -180,6 +189,8 @@ public class AgentChatController {
         }
         log.info("Agent 会话流式请求：sessionId={}, agentId={}, modelId={}, messageLength={}",
                 request.getSessionId(), request.getAgentId(), request.getModelId(), request.getMessage().length());
+        // V3.0.0 R9 T9.4：受限 Agent 授权闸门（查库判定，未授权拒绝）
+        assertAgentGrant(request.getAgentId());
 
         // T1.3 会话存在性 + 归属闸门（owner 或 admin）
         chatSessionService.ensureAccessible(request.getSessionId(),
@@ -242,6 +253,30 @@ public class AgentChatController {
                 .iterations(iterations)
                 .modelId(result.getModelId())
                 .build();
+    }
+
+    /**
+     * V3.0.0 R9 T9.4：受限 Agent 授权闸门（未授权拒绝，查库判定不信任缓存/JWT）。
+     * 未受限（存量默认）或平台管理员直接放行；申请流程见 /api/agent/grants/request。
+     */
+    private void assertAgentGrant(String agentId) {
+        if (agentId == null || agentId.isBlank()) {
+            return;
+        }
+        if (!agentRegistry.isRestricted(agentId)) {
+            return;
+        }
+        var auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        String username = auth != null ? auth.getName() : null;
+        boolean admin = usageQuotaService.isCurrentUserAdmin();
+        var state = agentGrantService.stateOf(agentId, username, admin);
+        if (state != com.gewu.module.agent.service.AgentGrantService.GrantState.GRANTED) {
+            throw new com.gewu.common.BizException(403,
+                    state == com.gewu.module.agent.service.AgentGrantService.GrantState.PENDING
+                            ? "Agent 「" + agentId + "」 的授权申请待管理员审批中"
+                            : "无权使用受限 Agent 「" + agentId + "」，请先申请授权（POST /api/agent/grants/request/" + agentId + "）");
+        }
     }
 
 }
