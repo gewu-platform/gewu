@@ -37,7 +37,7 @@ class AuditServiceC22Test {
     void setUp() {
         mapper = mock(AuditLogMapper.class);
         ipResolver = mock(ClientIpResolver.class);
-        service = new AuditService(mapper, ipResolver);
+        service = new AuditService(mapper, mock(com.gewu.module.user.mapper.UserMapper.class), ipResolver);
     }
 
     @AfterEach

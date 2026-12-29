@@ -40,6 +40,8 @@ public class AuditLog implements Serializable {
 
     /** 1=成功 0=失败 */
     private Integer success;
+    /** V3.0.0 R4 T4.3：操作者归属租户（平台级/匿名操作可空） */
+    private Long tenantId;
 
     private LocalDateTime createTime;
 }

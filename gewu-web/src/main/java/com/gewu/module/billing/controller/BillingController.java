@@ -24,6 +24,8 @@ public class BillingController {
 
     private final TenantBillingService billingService;
     private final UsageQuotaService usageQuotaService;
+    // V3.0.0 R4 T4.2：计费管理视图
+    private final com.gewu.module.billing.service.BillingStatsService statsService;
 
     /** 当前租户余额（登录用户） */
     @GetMapping("/balance")
@@ -54,5 +56,26 @@ public class BillingController {
     public R<List<BillingRecord>> records(@RequestParam(defaultValue = "50") int limit) {
         long tenantId = billingService.currentTenantId();
         return R.success(billingService.records(tenantId, Math.min(limit, 200)));
+    }
+
+    /** V3.0.0 R4 T4.2：按模型统计（近 N 天） */
+    @GetMapping("/stats/by-model")
+    @PreAuthorize("hasAuthority('settings:manage')")
+    public R<List<java.util.Map<String, Object>>> statsByModel(@RequestParam(defaultValue = "7") int days) {
+        return R.success(statsService.byModel(days));
+    }
+
+    /** V3.0.0 R4 T4.2：按日统计（近 N 天） */
+    @GetMapping("/stats/by-day")
+    @PreAuthorize("hasAuthority('settings:manage')")
+    public R<List<java.util.Map<String, Object>>> statsByDay(@RequestParam(defaultValue = "7") int days) {
+        return R.success(statsService.byDay(days));
+    }
+
+    /** V3.0.0 R4 T4.2：待补录价格告警（chat 模型无定价——漏计费风险清单） */
+    @GetMapping("/pricing-alerts")
+    @PreAuthorize("hasAuthority('settings:manage')")
+    public R<List<java.util.Map<String, Object>>> pricingAlerts() {
+        return R.success(statsService.pricingAlerts());
     }
 }

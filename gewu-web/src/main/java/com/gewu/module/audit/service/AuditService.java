@@ -31,6 +31,8 @@ import java.util.Map;
 public class AuditService {
 
     private final AuditLogMapper auditLogMapper;
+    // V3.0.0 R4 T4.3：审计租户回填兜底（actor → 用户归属）
+    private final com.gewu.module.user.mapper.UserMapper userMapper;
     /** P1/mid-05：统一 IP 解析（XFF 可信代理门控，防伪造绕过/污染审计） */
     private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
 
@@ -60,6 +62,20 @@ public class AuditService {
             row.setDetail(maskDetail(detail));
             row.setIp(request == null ? null : resolveIp(request));
             row.setSuccess(success ? 1 : 0);
+            // V3.0.0 R4 T4.3：操作者归属租户（上下文优先；缺失按 actor 查库兜底；平台级可空）
+            try {
+                Long tenantId = com.gewu.infrastructure.tenant.TenantContext.get();
+                if (tenantId == null && row.getActor() != null && !"anonymous".equals(row.getActor())
+                        && userMapper != null) {
+                    var u = userMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.user.entity.User>()
+                            .eq(com.gewu.module.user.entity.User::getUsername, row.getActor())
+                            .last("LIMIT 1"));
+                    tenantId = u != null ? u.getTenantId() : null;
+                }
+                row.setTenantId(tenantId);
+            } catch (Exception ignore) {
+                // 租户回填失败不阻断审计落库
+            }
             row.setCreateTime(LocalDateTime.now());
             auditLogMapper.insert(row);
             log.info("[Audit] {} actor={} target={}:{} success={}",

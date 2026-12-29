@@ -43,6 +43,7 @@ public class AuditLogController {
             @RequestParam(required = false) String targetType,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(required = false) Long tenantId,
             @RequestParam(defaultValue = "100") int limit) {
         int safeLimit = Math.min(Math.max(limit, 1), MAX_LIMIT);
 
@@ -61,6 +62,10 @@ public class AuditLogController {
         }
         if (to != null) {
             qw.le(AuditLog::getCreateTime, to);
+        }
+        // V3.0.0 R4 T4.3：按租户过滤（缺省=全量，平台管理视角）
+        if (tenantId != null) {
+            qw.eq(AuditLog::getTenantId, tenantId);
         }
         qw.orderByDesc(AuditLog::getId).last("LIMIT " + safeLimit);
         return R.success(auditLogMapper.selectList(qw));
