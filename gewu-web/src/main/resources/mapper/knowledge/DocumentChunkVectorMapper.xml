@@ -44,6 +44,9 @@
         JOIN document_chunk dc ON dc.id = v.chunk_id
         JOIN knowledge_document kd ON kd.id = dc.document_id
         WHERE kd.deleted = 0
+          <if test="tenantId != null">
+          AND kd.tenant_id = #{tenantId}
+          </if>
           AND v.dimension = #{dimension}
           AND v.model_id IN
           <foreach collection="modelIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
@@ -70,6 +73,9 @@
         JOIN document_chunk dc ON dc.id = v.chunk_id
         JOIN knowledge_document kd ON kd.id = dc.document_id
         WHERE kd.deleted = 0
+          <if test="tenantId != null">
+          AND kd.tenant_id = #{tenantId}
+          </if>
           AND dc.document_id = #{documentId}
           AND v.dimension = #{dimension}
           AND v.model_id IN

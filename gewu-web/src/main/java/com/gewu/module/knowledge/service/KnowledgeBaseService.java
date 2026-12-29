@@ -422,6 +422,11 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
      * {@code legacy-global} 迁移存量向量。维度按该文档已有向量行逐个查询（显式 dimension
      * 谓词满足部分 HNSW 索引蕴含条件）。</p>
      */
+    /** V3.0.0 R3 T3.3：向量检索租户过滤（上下文未设：平台管理员/后台旁路——查询不附 tenant 条件） */
+    private Long tenantId() {
+        return com.gewu.infrastructure.tenant.TenantContext.get();
+    }
+
     private List<KnowledgeSearchResult> searchVectorsInDocument(String query, Long documentId,
                                                                double threshold, int candidateLimit) {
         String kbId = null;
@@ -457,9 +462,9 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
             int d = requireSafeDimension(dim);
             allHits.addAll(documentId != null
                     ? vectorMapper.searchSimilarInDocument(queryVecLiteral, documentId, d,
-                            modelIds, threshold, candidateLimit)
+                            modelIds, threshold, candidateLimit, tenantId())
                     : vectorMapper.searchSimilarInLibraries(queryVecLiteral, dimensionScope, d,
-                            modelIds, threshold, candidateLimit));
+                            modelIds, threshold, candidateLimit, tenantId()));
         }
         return allHits;
     }
@@ -529,7 +534,7 @@ public class KnowledgeBaseService extends ServiceImpl<KnowledgeDocumentMapper, K
                 for (Integer dim : dimSet) {
                     int d = requireSafeDimension(dim);
                     List<KnowledgeSearchResult> hits = vectorMapper.searchSimilarInLibraries(
-                            queryVecLiteral, groupKbIds, d, modelIds, threshold, candidateLimit);
+                            queryVecLiteral, groupKbIds, d, modelIds, threshold, candidateLimit, tenantId());
                     allHits.addAll(hits);
                 }
             } catch (Exception e) {

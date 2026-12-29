@@ -40,7 +40,7 @@ public interface DocumentChunkVectorMapper extends BaseMapper<DocumentChunkVecto
                                                          @Param("dimension") int dimension,
                                                          @Param("modelIds") List<String> modelIds,
                                                          @Param("threshold") double threshold,
-                                                         @Param("topK") int topK);
+                                                         @Param("topK") int topK, @Param("tenantId") Long tenantId);
 
     /** 单文档向量检索（Agent 文档级绑定） */
     List<KnowledgeSearchResult> searchSimilarInDocument(@Param("queryVec") String queryVec,
@@ -48,7 +48,7 @@ public interface DocumentChunkVectorMapper extends BaseMapper<DocumentChunkVecto
                                                         @Param("dimension") int dimension,
                                                         @Param("modelIds") List<String> modelIds,
                                                         @Param("threshold") double threshold,
-                                                        @Param("topK") int topK);
+                                                        @Param("topK") int topK, @Param("tenantId") Long tenantId);
 
     /** T4.3：指定模型在库内已生成的向量维度清单（重嵌入前置拦截用，区分新旧模型） */
     List<Integer> selectDistinctDimensionsByModel(@Param("libraryId") String libraryId,

@@ -24,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -115,7 +116,7 @@ class HybridSearchGroupingTest {
         when(vectorMapper.selectDistinctDimensions("kb-a")).thenReturn(List.of(768));
         when(vectorMapper.selectDistinctDimensions("kb-b")).thenReturn(List.of(768));
         when(vectorMapper.searchSimilarInLibraries(anyString(), anyList(), eq(768), anyList(),
-                anyDouble(), anyInt()))
+                anyDouble(), anyInt(), any()))
                 .thenReturn(List.of(hit(1L), hit(2L), hit(3L)));
 
         List<KnowledgeSearchResult> result = service.hybridSearchInLibraries(
@@ -127,7 +128,7 @@ class HybridSearchGroupingTest {
         org.mockito.ArgumentCaptor<List<String>> kbCaptor =
                 org.mockito.ArgumentCaptor.forClass((Class) List.class);
         verify(vectorMapper, times(1)).searchSimilarInLibraries(anyString(), kbCaptor.capture(),
-                eq(768), anyList(), anyDouble(), anyInt());
+                eq(768), anyList(), anyDouble(), anyInt(), any());
         assertThat(kbCaptor.getValue()).containsExactlyInAnyOrder("kb-a", "kb-b");
         assertThat(result).hasSize(3);
     }
@@ -148,9 +149,9 @@ class HybridSearchGroupingTest {
         verify(libraryEmbeddingModel, times(1)).embed(anyString());
         verify(globalEmbeddingModel, times(1)).embed(anyString());
         verify(vectorMapper).searchSimilarInLibraries(anyString(), anyList(),
-                eq(768), anyList(), anyDouble(), anyInt());
+                eq(768), anyList(), anyDouble(), anyInt(), any());
         verify(vectorMapper).searchSimilarInLibraries(anyString(), anyList(),
-                eq(1024), anyList(), anyDouble(), anyInt());
+                eq(1024), anyList(), anyDouble(), anyInt(), any());
     }
 
     @Test
@@ -166,7 +167,7 @@ class HybridSearchGroupingTest {
         org.mockito.ArgumentCaptor<List<String>> modelCaptor =
                 org.mockito.ArgumentCaptor.forClass((Class) List.class);
         verify(vectorMapper).searchSimilarInLibraries(anyString(), anyList(),
-                eq(1024), modelCaptor.capture(), anyDouble(), anyInt());
+                eq(1024), modelCaptor.capture(), anyDouble(), anyInt(), any());
         assertThat(modelCaptor.getValue())
                 .containsExactlyInAnyOrder("global-default", "legacy-global");
     }
@@ -210,7 +211,7 @@ class HybridSearchGroupingTest {
         when(modelProviderService.resolveEmbeddingModelForLibrary(7L)).thenReturn(libraryEmbeddingModel);
         when(vectorMapper.selectDistinctDimensions("kb-a")).thenReturn(List.of(768));
         when(vectorMapper.searchSimilarInDocument(anyString(), eq(42L), eq(768), anyList(),
-                anyDouble(), anyInt())).thenReturn(List.of(hit(9L)));
+                anyDouble(), anyInt(), any())).thenReturn(List.of(hit(9L)));
 
         List<KnowledgeSearchResult> result = service.hybridSearchWithThreshold(
                 "查询", 42L, 5, 0.5);
@@ -218,7 +219,7 @@ class HybridSearchGroupingTest {
         assertThat(result).contains(hit(9L));
         verify(libraryEmbeddingModel, times(1)).embed(anyString());
         verify(vectorMapper).searchSimilarInDocument(anyString(), eq(42L), eq(768), anyList(),
-                anyDouble(), anyInt());
+                anyDouble(), anyInt(), any());
     }
 
     @Test

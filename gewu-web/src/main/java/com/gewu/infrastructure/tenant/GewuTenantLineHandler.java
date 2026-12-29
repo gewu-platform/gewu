@@ -18,8 +18,21 @@ import java.util.Set;
  */
 public class GewuTenantLineHandler implements TenantLineHandler {
 
-    /** 已接入租户过滤的表（R3 逐表启用；当前仅 sys_user——V105 已建 tenant_id 列） */
-    private static final Set<String> TENANT_TABLES = Set.of("sys_user");
+    /**
+     * 已接入租户过滤的表（V108 T3.1 资源挂租户）——租户内共享、租户间严格隔离（T3.2）。
+     * 存量数据均回填 tenant_id=1；上下文未设（平台管理员/后台任务）旁路。
+     */
+    private static final Set<String> TENANT_TABLES = Set.of(
+            "sys_user",
+            "agent_definition",
+            "knowledge_document",
+            "knowledge_library",
+            "document_chunk",
+            "workflow_definition",
+            "memory_entry",
+            "schedule",
+            "llm_provider",
+            "chat_session");
 
     @Override
     public Expression getTenantId() {
