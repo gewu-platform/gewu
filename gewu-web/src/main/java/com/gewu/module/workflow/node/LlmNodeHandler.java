@@ -29,6 +29,9 @@ import java.util.List;
 public class LlmNodeHandler implements WorkflowNodeHandler {
 
     private final LangChain4jConfig langChain4jConfig;
+    // V3.0.0 R1 T1.4：调度触发入口计费
+    private final com.gewu.module.chat.service.TokenUsageService tokenUsageService;
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
 
     @Override
     public String type() {
@@ -54,6 +57,26 @@ public class LlmNodeHandler implements WorkflowNodeHandler {
 
         ChatRequest request = ChatRequest.builder().messages(messages).build();
         ChatResponse response = model.chat(request);
-        return response.aiMessage().text();
+        String output = response.aiMessage().text();
+
+        // V3.0.0 R1 T1.4：调度触发的工作流入口计费（后扣，调度消耗归属调度创建者所在租户；
+        // tokenUsage 无 message 载体，幂等键用 token_usage 自增 id —— 经 billing usageId）
+        try {
+            int in = response.tokenUsage() != null ? response.tokenUsage().inputTokenCount() : 0;
+            int out = response.tokenUsage() != null ? response.tokenUsage().outputTokenCount() : 0;
+            if (in + out > 0) {
+                java.math.BigDecimal cost = com.gewu.module.billing.service.PricingResolver.calculate(
+                        modelId != null && !modelId.isBlank() ? modelId : langChain4jConfig.getActiveModel(), in, out);
+                if (cost.signum() > 0) {
+                    long usageId = tokenUsageService.recordUsageNoMessage(
+                            modelId != null && !modelId.isBlank() ? modelId : langChain4jConfig.getActiveModel(), in, out, null);
+                    billingService.chargeUsage(billingService.currentTenantId(), usageId, null,
+                            modelId, in, out, cost, "workflow node " + node.getId());
+                }
+            }
+        } catch (Exception billError) {
+            // 计费旁路失败不阻断工作流执行
+        }
+        return output;
     }
 }

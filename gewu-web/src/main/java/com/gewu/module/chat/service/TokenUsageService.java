@@ -23,6 +23,23 @@ public class TokenUsageService {
     private final LangChain4jConfig langChain4jConfig;
 
     /**
+     * V3.0.0 R1 T1.4：无 message 载体的 usage 记录（工作流 LLM 节点/agent_message）——
+     * 返回自增 usage.id 作计费幂等键；cost 走默认价（与 calculateCost 同源）
+     */
+    @Transactional
+    public long recordUsageNoMessage(String model, int inputTokens, int outputTokens, Integer cachedTokens) {
+        TokenUsage usage = new TokenUsage();
+        usage.setModel(model);
+        usage.setInputTokens(inputTokens);
+        usage.setOutputTokens(outputTokens);
+        usage.setTotalTokens(inputTokens + outputTokens);
+        usage.setCachedTokens(cachedTokens != null ? cachedTokens : 0);
+        usage.setCost(calculateCost(model, inputTokens, outputTokens));
+        tokenUsageMapper.insert(usage);
+        return usage.getId();
+    }
+
+    /**
      * 记录 Token 使用
      */
     @Transactional

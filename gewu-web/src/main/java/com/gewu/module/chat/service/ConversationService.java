@@ -41,6 +41,8 @@ public class ConversationService {
     private final ChatSessionService sessionService;
     private final ChatMessageService messageService;
     private final TokenUsageService tokenUsageService;
+    // V3.0.0 R1 T1.4：chat 入口计费
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
     private final LlmMonitorService llmMonitorService;
     /** V2.23.0 MA2：记忆候选提交钩子（写路径与回复路径分离，失败永不阻塞） */
     private final MemoryCandidateHook memoryCandidateHook;
@@ -673,6 +675,17 @@ public class ConversationService {
                     sessionId, aiMessage.getId(), modelId,
                     inputTokens, outputTokens, 0, null
             );
+            // V3.0.0 R1 T1.3/T1.4：chat 入口计费（后扣，幂等键 usage.id；失败旁路）
+            try {
+                java.math.BigDecimal cost = com.gewu.module.billing.service.PricingResolver.calculate(
+                        modelId, inputTokens, outputTokens);
+                if (cost.signum() > 0) {
+                    billingService.chargeUsage(billingService.currentTenantId(), aiMessage.getId(), null,
+                            modelId, inputTokens, outputTokens, cost, "chat session " + sessionId);
+                }
+            } catch (Exception billError) {
+                log.warn("[R1] chat 计费旁路失败（不阻断）：{}", billError.getMessage());
+            }
         }
 
         // 异步记录 LLM 调用日志（P6 监控埋点，不阻塞主流程；sync/stream 两路在此汇合）
