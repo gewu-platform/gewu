@@ -53,6 +53,7 @@ public class TenantBillingService {
     /** 默认租户 id（R2 前恒定；后续从请求上下文/租户解析器取） */
     public long currentTenantId() {
         return DEFAULT_TENANT_ID;
+        // R2：切 TenantResolverService.tenantOf(userId, user.tenantId)——默认租户语义收敛过渡
     }
 
     /** 余额行（不存在则初始化 0） */
