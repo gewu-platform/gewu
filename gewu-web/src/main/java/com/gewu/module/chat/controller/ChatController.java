@@ -47,6 +47,8 @@ public class ChatController {
     private final ContextCompactService contextCompactService;
     private final CommandService commandService;
     private final LangChain4jConfig langChain4jConfig;
+    // V3.0.0 R1 T1.3：余额预检
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
     private final UsageQuotaService usageQuotaService;
     // V2.13.1：流式生成进度登记（刷新后前端查询「正在生成」状态）
     private final StreamProgressService streamProgressService;
@@ -100,6 +102,8 @@ public class ChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检
+        billingService.precheck(billingService.currentTenantId());
 
         // 如果没有会话 ID，创建新会话
         String sessionId = request.getSessionId();
@@ -164,6 +168,8 @@ public class ChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检
+        billingService.precheck(billingService.currentTenantId());
 
         String sessionId = request.getSessionId();
         if (!StringUtils.hasText(sessionId)) {

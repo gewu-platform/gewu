@@ -50,6 +50,8 @@ public class ScheduleExecutionService {
     private final TaskRuntimeService taskRuntimeService;
     private final WorkflowDefinitionRegistry definitionRegistry;
     private final WorkflowEngine workflowEngine;
+    // V3.0.0 R1 T1.4：调度入口余额预检
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
     private final AsyncTaskDispatcher asyncTaskDispatcher;
     private final UserService userService;
 
@@ -62,7 +64,8 @@ public class ScheduleExecutionService {
                                     com.gewu.module.workflow.mapper.WorkflowRuntimeMapper runtimeMapper,
                                     com.gewu.module.workflow.mapper.WorkflowRuntimeNodeMapper runtimeNodeMapper,
                                     AsyncTaskDispatcher asyncTaskDispatcher,
-                                    UserService userService) {
+                                    UserService userService,
+                                    com.gewu.module.billing.service.TenantBillingService billingService) {
         this.taskRuntimeService = taskRuntimeService;
         this.definitionRegistry = definitionRegistry;
         // 引擎组装对齐 WorkflowController（新节点类型注册处理器列表即生效，零改引擎）
@@ -71,6 +74,7 @@ public class ScheduleExecutionService {
                 runtimeMapper, runtimeNodeMapper);
         this.asyncTaskDispatcher = asyncTaskDispatcher;
         this.userService = userService;
+        this.billingService = billingService;
     }
 
     /**
@@ -94,6 +98,14 @@ public class ScheduleExecutionService {
      * idempotencyKey 为 null 时行为与 1 参版本完全一致（零改变）。</p>
      */
     public String execute(com.gewu.module.schedule.entity.ScheduleEntity schedule, String idempotencyKey) {
+        // V3.0.0 R1 T1.3/T1.4：调度触发消耗归属调度创建者所在租户——执行前预检该租户余额（不足记日志跳过本轮，
+        // 不阻断调度器：下轮再试；与对话入口的"直接拒绝"不同，调度场景失败仅告警不抛）
+        try {
+            billingService.precheck(billingService.currentTenantId());
+        } catch (Exception e) {
+            log.warn("[Schedule] 余额预检未过（跳过本轮，下轮重试）：schedule={}, err={}", schedule.getId(), e.getMessage());
+            return null;
+        }
         String payloadType = schedule.getPayloadType();
         if (TYPE_WORKFLOW_RUN.equals(payloadType)) {
             return executeWorkflowRun(schedule, idempotencyKey);

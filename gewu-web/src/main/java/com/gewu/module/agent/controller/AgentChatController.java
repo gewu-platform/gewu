@@ -47,6 +47,8 @@ public class AgentChatController {
     private final AgentService agentService;
     private final ChatSessionService chatSessionService;
     private final UsageQuotaService usageQuotaService;
+    // V3.0.0 R1 T1.3：余额预检
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
 
     /**
      * Agent 对话（核心）：agentId 指定走定义，否则带全量工具
@@ -59,6 +61,8 @@ public class AgentChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
+        billingService.precheck(billingService.currentTenantId());
 
         AgentResult result;
         if (request.getAgentId() != null && !request.getAgentId().isBlank()) {
@@ -80,6 +84,8 @@ public class AgentChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
+        billingService.precheck(billingService.currentTenantId());
         AgentResult result = agentService.chatSimple(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId);
         return R.success(toResponse(result));
@@ -96,6 +102,8 @@ public class AgentChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
+        billingService.precheck(billingService.currentTenantId());
         AgentResult result = agentService.chatSmart(
                 request.getMessage(), request.getSystemPrompt(), request.getModelId(), currentUserId,
                 request.getImageKeys(), request.getFileKeys());
@@ -114,6 +122,8 @@ public class AgentChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
+        billingService.precheck(billingService.currentTenantId());
         log.info("Agent 流式请求：agentId={}, modelId={}, messageLength={}",
                 request.getAgentId(), request.getModelId(), request.getMessage().length());
 
@@ -163,6 +173,8 @@ public class AgentChatController {
         // T6 配额闸门：超限 BizException(429)，不做预扣
         Long currentUserId = usageQuotaService.resolveCurrentUserId();
         usageQuotaService.checkQuota(currentUserId);
+        // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
+        billingService.precheck(billingService.currentTenantId());
         if (request.getSessionId() == null || request.getSessionId().isBlank()) {
             throw new IllegalArgumentException("会话模式下 sessionId 不能为空");
         }

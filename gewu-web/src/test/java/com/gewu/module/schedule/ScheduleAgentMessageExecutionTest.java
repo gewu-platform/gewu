@@ -77,7 +77,8 @@ class ScheduleAgentMessageExecutionTest {
                 taskRuntimeService, mock(WorkflowDefinitionRegistry.class),
                 start, llm, retrieval, end,
                 mock(WorkflowRuntimeMapper.class), mock(WorkflowRuntimeNodeMapper.class),
-                dispatcher, userService);
+                dispatcher, userService,
+                mock(com.gewu.module.billing.service.TenantBillingService.class));
         // 受理留档默认成功（recordFailedDirectly 依赖返回值推进状态机；workerAgentId 为 null，用 any() 匹配）
         when(taskRuntimeService.recordQueued(any(), any(), any(), any(), any()))
                 .thenReturn(true);
@@ -192,7 +193,8 @@ class ScheduleAgentMessageExecutionTest {
                 taskRuntimeService, registry,
                 start, llm, retrieval, end,
                 mock(WorkflowRuntimeMapper.class), mock(WorkflowRuntimeNodeMapper.class),
-                dispatcher, userService);
+                dispatcher, userService,
+                mock(com.gewu.module.billing.service.TenantBillingService.class));
 
         String runId = wfService.execute(row);
 
@@ -222,7 +224,8 @@ class ScheduleAgentMessageExecutionTest {
         });
         ScheduleExecutionService wfService = new ScheduleExecutionService(
                 taskRuntimeService, registry, start, llm, retrieval, end,
-                runtimeMapper, mock(WorkflowRuntimeNodeMapper.class), dispatcher, userService);
+                runtimeMapper, mock(WorkflowRuntimeNodeMapper.class), dispatcher, userService,
+                mock(com.gewu.module.billing.service.TenantBillingService.class));
 
         ScheduleEntity row = schedule(9L, "alice", "wf-sched");
         row.setPayloadType(ScheduleExecutionService.TYPE_WORKFLOW_RUN);
