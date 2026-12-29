@@ -13,7 +13,7 @@ COMMENT ON TABLE tenant_balance IS '租户余额（V3.0.0 R1 T1.2）：余额+�
 
 CREATE TABLE IF NOT EXISTS billing_record (
     id            BIGSERIAL PRIMARY KEY,
-    usage_id      BIGINT NOT NULL UNIQUE,          -- token_usage.id（幂等去重：防双重记账）
+    usage_id      BIGINT UNIQUE,                    -- token_usage.id（幂等去重：防双重记账；充值/调整行为 null）          -- token_usage.id（幂等去重：防双重记账）
     tenant_id     BIGINT NOT NULL,
     run_id        VARCHAR(64),                     -- 轮次 runId（V2.12.0 R2）
     model_ref     VARCHAR(255),                    -- 模型 ref（对账）
