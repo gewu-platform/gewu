@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,11 +31,17 @@ public class WorkflowDefinitionService {
     private final WorkflowDefinitionMapper definitionMapper;
     private final WorkflowDefinitionRegistry definitionRegistry;
     private final WorkflowRuntimeService runtimeService;
+    // V3.0.0 R3.5：定义版本快照（更新前留档被覆盖版）
+    private final com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper snapshotMapper;
 
     /** 新建或更新定义（以 JSON 内 id 为准；更新时 version+1）。返回保存后的图。 */
     public WorkflowGraph save(String graphJson, String operator) {
         WorkflowGraph graph = WorkflowGraph.fromJson(graphJson); // 结构校验 fail-fast
         WorkflowDefinitionEntity existing = definitionMapper.selectById(graph.getId());
+        // V3.0.0 R3.5：更新前快照被覆盖版（审计可追溯谁在何时覆盖了什么）
+        if (existing != null) {
+            snapshot(TYPE_WORKFLOW, graph.getId(), existing.getVersion(), existing.getGraphJson(), operator);
+        }
         WorkflowDefinitionEntity row = new WorkflowDefinitionEntity();
         row.setId(graph.getId());
         row.setName(graph.getName());
@@ -56,6 +63,41 @@ public class WorkflowDefinitionService {
         definitionRegistry.reload();
         log.info("[R-A] 工作流定义已保存：id={} version={} operator={}", graph.getId(), row.getVersion(), operator);
         return graph;
+    }
+
+    private static final String TYPE_WORKFLOW = "workflow";
+
+    private void snapshot(String type, String resourceId, int versionNo, String json, String operator) {
+        var row = new com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity();
+        row.setResourceType(type);
+        row.setResourceId(resourceId);
+        row.setVersionNo(versionNo);
+        row.setSnapshotJson(json);
+        row.setOperator(operator);
+        snapshotMapper.insert(row);
+    }
+
+    /** V3.0.0 R3.5：回滚到指定版本快照——回滚本身走 save 链路（version+1 + 被覆盖版快照留痕） */
+    @Transactional
+    public WorkflowGraph rollback(String id, int targetVersion, String operator) {
+        var snaps = snapshotMapper.selectList(new LambdaQueryWrapper<com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity>()
+                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceType, TYPE_WORKFLOW)
+                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceId, id)
+                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getVersionNo, targetVersion)
+                .orderByDesc(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getId)
+                .last("LIMIT 1"));
+        if (snaps.isEmpty()) {
+            throw new BizException(404, "快照不存在: " + id + " v" + targetVersion);
+        }
+        return save(snaps.get(0).getSnapshotJson(), operator);
+    }
+
+    /** 快照历史（倒序） */
+    public List<com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity> snapshotHistory(String id) {
+        return snapshotMapper.selectList(new LambdaQueryWrapper<com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity>()
+                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceType, TYPE_WORKFLOW)
+                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceId, id)
+                .orderByDesc(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getVersionNo));
     }
 
     /** 删除定义：有运行历史禁删（审计留档保护），无历史物理删除。 */

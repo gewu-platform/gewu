@@ -7,6 +7,7 @@ import com.gewu.module.workflow.mapper.WorkflowDefinitionMapper;
 import com.gewu.module.workflow.service.WorkflowDefinitionRegistry;
 import com.gewu.module.workflow.service.WorkflowDefinitionService;
 import com.gewu.module.workflow.service.WorkflowRuntimeService;
+import static org.mockito.Mockito.mock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -70,7 +71,8 @@ class WorkflowDefinitionRegistryTest {
     @BeforeEach
     void setUp() {
         registry = new WorkflowDefinitionRegistry(definitionMapper);
-        service = new WorkflowDefinitionService(definitionMapper, registry, runtimeService);
+        service = new WorkflowDefinitionService(definitionMapper, registry, runtimeService,
+                mock(com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper.class));
     }
 
     @Test

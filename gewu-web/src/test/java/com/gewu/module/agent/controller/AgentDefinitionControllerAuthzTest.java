@@ -43,6 +43,9 @@ class AgentDefinitionControllerAuthzTest {
     @MockitoBean
     private AuditService auditService;
 
+    @MockitoBean
+    private com.gewu.module.workflow.service.DefinitionVersionService versionService;
+
     @Test
     @DisplayName("持有 agent:definitions:manage：GET 定义列表 200")
     void adminAllowed() throws Exception {

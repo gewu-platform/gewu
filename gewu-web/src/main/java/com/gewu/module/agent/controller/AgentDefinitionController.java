@@ -45,6 +45,8 @@ public class AgentDefinitionController {
     /** V2.4.0 C2：审计日志（定义写操作留痕；落库失败不影响业务） */
     private final AuditService auditService;
 
+    // V3.0.0 R8：定义版本快照
+    private final com.gewu.module.workflow.service.DefinitionVersionService versionService;
     /**
      * 创建定义
      */
@@ -187,6 +189,30 @@ public class AgentDefinitionController {
         Map<String, Object> result = new HashMap<>();
         result.put("loaded", agentRegistry.listEnabled().size());
         return R.success(result);
+
+}
+
+    /** V3.0.0 R8：Agent 定义版本快照历史（倒序，含快照 JSON 全字段） */
+    @GetMapping("/{id}/versions")
+    public R<?> definitionVersions(@PathVariable String id) {
+        return R.success(versionService.history(
+                com.gewu.module.workflow.service.DefinitionVersionService.TYPE_AGENT, id));
     }
 
+    /** V3.0.0 R8：回滚 Agent 定义到指定快照（回滚走 update 链路：再次快照留痕 + 审计） */
+    @PostMapping("/{id}/rollback/{versionNo}")
+    public R<?> rollbackDefinition(@PathVariable String id, @PathVariable int versionNo) {
+        String json = versionService.snapshotJson(
+                com.gewu.module.workflow.service.DefinitionVersionService.TYPE_AGENT, id, versionNo);
+        AgentDefinition definition;
+        try {
+            definition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, AgentDefinition.class);
+        } catch (Exception e) {
+            throw new com.gewu.common.BizException(500, "快照反序列化失败: " + e.getMessage());
+        }
+        AgentDefinition rolled = agentRegistry.update(definition);
+        auditService.record("agent.definition_rollback", "agent_definition", id,
+                java.util.Map.of("targetVersion", versionNo), true);
+        return R.success(rolled);
+    }
 }

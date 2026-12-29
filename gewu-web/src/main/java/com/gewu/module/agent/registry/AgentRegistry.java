@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AgentRegistry {
 
     private final AgentDefinitionMapper agentDefinitionMapper;
+    // V3.0.0 R8：定义版本快照（更新前留档被覆盖版）
+    private final com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper versionSnapshotMapper;
     private final ToolRegistry toolRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -77,6 +79,27 @@ public class AgentRegistry {
      * 更新 Agent
      */
     public AgentDefinition update(AgentDefinition definition) {
+        // V3.0.0 R8：更新前快照被覆盖版（审计可追溯；Agent 定义含 system_prompt/tool_ids/config 全字段）
+        try {
+            AgentDefinitionEntity prev = agentDefinitionMapper.selectById(definition.getId());
+            if (prev != null) {
+                var snap = new com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity();
+                snap.setResourceType("agent");
+                snap.setResourceId(definition.getId());
+                // Agent version 为语义化字符串（无单调数字）——快照序号取该资源现有快照 max+1
+                var existing = versionSnapshotMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity>()
+                        .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceType, "agent")
+                        .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceId, definition.getId())
+                        .orderByDesc(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getVersionNo)
+                        .last("LIMIT 1"));
+                int seq = existing.isEmpty() ? 1 : existing.get(0).getVersionNo() + 1;
+                snap.setVersionNo(seq);
+                snap.setSnapshotJson(objectMapper.writeValueAsString(prev));
+                versionSnapshotMapper.insert(snap);
+            }
+        } catch (Exception e) {
+            log.warn("[R8] Agent 定义快照失败（不阻断更新）：{}", e.getMessage());
+        }
         AgentDefinitionEntity entity = toEntity(definition);
         entity.setUpdateTime(LocalDateTime.now());
         agentDefinitionMapper.updateById(entity);

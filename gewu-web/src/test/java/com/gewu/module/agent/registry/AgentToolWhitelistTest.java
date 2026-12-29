@@ -27,7 +27,8 @@ class AgentToolWhitelistTest {
     @BeforeEach
     void setUp() {
         toolRegistry = mock(ToolRegistry.class);
-        registry = new AgentRegistry(mock(AgentDefinitionMapper.class), toolRegistry);
+        registry = new AgentRegistry(mock(AgentDefinitionMapper.class),
+                mock(com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper.class), toolRegistry);
     }
 
     private ToolSpecification spec(String name) {

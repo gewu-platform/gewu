@@ -59,6 +59,8 @@ public class WorkflowController {
     private final EndNodeHandler endNodeHandler;
     /** P0/sec-06：工作流含 LLM 节点，纳入配额闸门 */
     private final com.gewu.module.monitor.service.UsageQuotaService usageQuotaService;
+    // V3.0.0 R3.5：回滚审计
+    private final com.gewu.module.audit.service.AuditService auditService;
 
     /** 引擎组装（新节点类型实现 SPI 后在处理器列表中注册即生效，零改引擎） */
     private WorkflowEngine engine() {
@@ -168,6 +170,24 @@ public class WorkflowController {
     public R<Void> deleteDefinition(@PathVariable String id) {
         definitionService.delete(id);
         return R.success(null);
+    }
+
+    /** V3.0.0 R3.5：定义版本快照历史（倒序，含快照 JSON） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
+    @GetMapping("/definitions/{id}/versions")
+    public R<?> snapshotHistory(@PathVariable String id) {
+        return R.success(definitionService.snapshotHistory(id));
+    }
+
+    /** V3.0.0 R3.5：回滚到指定版本快照（回滚本身走 save 链路：version+1 + 被覆盖版留痕 + 审计） */
+    @PreAuthorize("hasAuthority('workflow:definitions:manage')")
+    @PostMapping("/definitions/{id}/rollback/{versionNo}")
+    public R<WorkflowGraph> rollbackDefinition(@PathVariable String id, @PathVariable int versionNo) {
+        String operator = String.valueOf(usageQuotaService.resolveCurrentUserId());
+        WorkflowGraph graph = definitionService.rollback(id, versionNo, operator);
+        auditService.record("workflow.definition_rollback", "workflow_definition", id,
+                java.util.Map.of("targetVersion", versionNo, "operator", operator), true);
+        return R.success(graph);
     }
 
     /** 启用/禁用定义（删除的替代出口：保留定义与历史） */

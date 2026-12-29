@@ -73,7 +73,8 @@ class WorkflowRunsAuthzTest {
         mockMvc = MockMvcBuilders.standaloneSetup(new WorkflowController(
                         definitionRegistry, definitionService, runtimeService, runtimeMapper, runtimeNodeMapper,
                         llmNodeHandler, knowledgeRetrievalNodeHandler, startNodeHandler, endNodeHandler,
-                        usageQuotaService))
+                        usageQuotaService,
+                        mock(com.gewu.module.audit.service.AuditService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         lenient().when(usageQuotaService.resolveCurrentUserId()).thenReturn(null);
