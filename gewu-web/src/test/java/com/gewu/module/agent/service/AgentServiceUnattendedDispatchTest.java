@@ -73,6 +73,7 @@ class AgentServiceUnattendedDispatchTest {
                 mock(com.gewu.module.agent.service.ModelFailoverService.class),
                 mock(com.gewu.module.setting.service.LlmProviderService.class),
                 mock(ChatMessageService.class), mock(ChatSessionService.class), mock(TokenUsageService.class),
+                mock(com.gewu.module.billing.service.TenantBillingService.class),
                 mock(KnowledgeBaseService.class), mock(ContextCompactService.class), mock(MemoryService.class),
                 mock(SubAgentLifecyclePublisher.class), mock(AgentKnowledgeScopeResolver.class),
                 new SandboxPathGuard(), auditService, mock(AgentExecutionService.class),

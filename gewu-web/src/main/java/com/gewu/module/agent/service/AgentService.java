@@ -79,6 +79,8 @@ public class AgentService implements SubAgentRunner {
     private final ChatMessageService chatMessageService;
     private final ChatSessionService chatSessionService;
     private final TokenUsageService tokenUsageService;
+    // V3.0.0 R1 T1.3：后扣计费（幂等键 usage.id）
+    private final com.gewu.module.billing.service.TenantBillingService billingService;
     // P8b 编排层：RAG 检索注入（盘活 P3/P4 知识库）
     private final KnowledgeBaseService knowledgeBaseService;
     private final ContextCompactService contextCompactService;
@@ -1596,6 +1598,19 @@ public class AgentService implements SubAgentRunner {
             if (saved.getId() != null) {
                 tokenUsageService.recordUsage(sessionId, saved.getId(), model,
                         inputTokens, outputTokens, 0, runId);
+                // V3.0.0 R1 T1.3：后扣计费——按实际 usage 扣减（幂等键 usage.id）；
+                // 失败旁路不阻断主链路（余额不足留档审计）
+                try {
+                    java.math.BigDecimal cost = com.gewu.module.billing.service.PricingResolver.calculate(
+                            model, inputTokens, outputTokens);
+                    if (cost.signum() > 0) {
+                        billingService.chargeUsage(billingService.currentTenantId(), saved.getId(), runId,
+                                model, inputTokens, outputTokens, cost,
+                                "agent session " + sessionId);
+                    }
+                } catch (Exception billError) {
+                    log.warn("[R1] 计费旁路失败（不阻断）：{}", billError.getMessage());
+                }
             }
             // V2.16.0 补口：Agent 会话模式（用户可见对话）同样享受标题自动升级——
             // 占位名缺失先补写，再异步 LLM 升级；subagent 内部工作会话（有 parentSessionId）
