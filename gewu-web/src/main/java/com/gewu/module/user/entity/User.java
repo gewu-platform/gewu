@@ -72,4 +72,14 @@ public class User implements Serializable {
      * 最后登录时间
      */
     private LocalDateTime lastLoginTime;
+
+    /**
+     * V3.0.0 R2 T2.5：首次登录强制改密（默认管理员初始凭据标记 true；改密后清除）
+     */
+    private Boolean mustChangePassword;
+
+    /**
+     * V3.0.0 R2 T2.1：归属租户（隔离判定以库内查询为准，JWT 仅作身份）
+     */
+    private Long tenantId;
 }

@@ -270,6 +270,8 @@ public class AuthController {
                 .updateTime(user.getUpdateTime())
                 .admin(AdminAccounts.isAdmin(user.getUsername()))
                 .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername()))
+                .mustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()))
+                .tenantId(user.getTenantId())
                 .build();
     }
 }

@@ -104,6 +104,9 @@ public class UserController {
 
         // P0/sec-09：全端下线——已泄露的旧 token 改密后立即失效
         sysTokenService.invalidateAllByUserId(user.getId());
+        // V3.0.0 R2 T2.5：改密后清除首登标记
+        user.setMustChangePassword(false);
+        userService.updateById(user);
 
         // V2.21.0/C2.2：密码变更补审计（敏感凭证变更留痕；detail 不含任何密码值）
         auditService.record("user.password_change", "sys_user", String.valueOf(user.getId()),

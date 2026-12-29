@@ -37,4 +37,10 @@ public class UserInfoView {
 
     /** V2.22.0 R-B：权限点集合（accessCodes，前端统一权限判断用；ADMIN = 全部） */
     private java.util.List<String> accessCodes;
+
+    /** V3.0.0 R2 T2.5：首登强制改密标记（前端据此弹出改密弹窗） */
+    private Boolean mustChangePassword;
+
+    /** V3.0.0 R2 T2.1：归属租户 id（隔离判定以库内查询为准，此字段仅展示） */
+    private Long tenantId;
 }

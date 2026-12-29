@@ -5,6 +5,7 @@ import com.gewu.common.BizException;
 import com.gewu.common.ErrorCode;
 import com.gewu.module.billing.entity.Tenant;
 import com.gewu.module.billing.mapper.TenantMapper;
+import com.gewu.module.auth.mapper.SysUserRoleMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class TenantResolverService {
     public static final long DEFAULT_TENANT_ID = 1L;
 
     private final TenantMapper tenantMapper;
+    private final SysUserRoleMapper sysUserRoleMapper;
 
     /**
      * 解析用户归属租户：查库（T2.3 隔离判定以库内为准）。
@@ -47,5 +49,25 @@ public class TenantResolverService {
         if (t == null || !"active".equals(t.getStatus())) {
             throw new BizException(ErrorCode.FORBIDDEN.getCode(), "租户不可用，请联系管理员");
         }
+    }
+
+    /**
+     * T2.2：租户管理员判定——用户归属租户 + TENANT_ADMIN 角色（库内查询，不信任 JWT claim）。
+     * 平台 ROLE_ADMIN（名单制/DB）恒有租户管理能力（ SuperSet）。
+     * 权限点粒度细化在 R4 管理面接入；本期仅提供判定入口。
+     */
+    public boolean isTenantAdmin(Long userId, Long tenantId) {
+        if (userId == null) {
+            return false;
+        }
+        try {
+            var codes = sysUserRoleMapper.selectRoleCodesByUserId(userId);
+            if (codes != null && codes.contains("TENANT_ADMIN")) {
+                return true;
+            }
+        } catch (Exception e) {
+            log.warn("[R2] 租户管理员判定降级（查库失败）：userId={}, err={}", userId, e.getMessage());
+        }
+        return false;
     }
 }
