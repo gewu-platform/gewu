@@ -75,7 +75,9 @@ public class MemberManagementService {
         User u = new User();
         u.setUsername(username.trim());
         u.setNickname(nickname);
-        u.setEmail(email);
+        // sys_user.email NOT NULL：未填时给占位（成员后续可在个人中心补）
+        u.setEmail(email != null && !email.isBlank() ? email.trim()
+                : username.trim() + "@tenant.local");
         u.setPassword(passwordEncoder.encode(password));
         u.setStatus(1);
         u.setTenantId(tenantId);
