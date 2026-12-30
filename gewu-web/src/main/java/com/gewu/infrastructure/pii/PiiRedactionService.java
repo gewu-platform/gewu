@@ -115,6 +115,82 @@ public class PiiRedactionService {
         return enabled;
     }
 
+    /** 流式滑动缓冲尾部长度（配置 gewu.pii-redact.stream-margin；需 ≥ 最长 PII 模式长度，内置最长 email 约 64） */
+    @Value("${gewu.pii-redact.stream-margin:64}")
+    private int streamMargin;
+
+    /**
+     * V3.0.0 R7/T7.1：流式 delta 有状态滑动缓冲过滤器（每流一个，{@link #newStreamFilter()} 创建）。
+     *
+     * <p>原理：新 chunk 追加进尾部缓冲；只对「不可能再被跨边界匹配」的安全前缀（长度 = 缓冲 - margin）
+     * 脱敏下发，尾部随新 chunk 滚动；{@link StreamFilter#flush()} 在流收尾时冲刷终检。
+     * 与 {@link #redact(String)} 共用同一规则集——分段脱敏结果与整段终稿脱敏一致（单测保证）。</p>
+     */
+    public StreamFilter newStreamFilter() {
+        return new StreamFilter(Math.max(streamMargin, 8));
+    }
+
+    public class StreamFilter {
+
+        private final StringBuilder pending = new StringBuilder();
+        private final int margin;
+
+        StreamFilter(int margin) {
+            this.margin = margin;
+        }
+
+        /** 推入一个 delta chunk；返回可安全下发的脱敏前缀（无安全前缀时返回空串，调用方需跳过空事件） */
+        public String push(String chunk) {
+            if (chunk == null || chunk.isEmpty()) {
+                return "";
+            }
+            if (!enabled || compiled.isEmpty()) {
+                return chunk; // 关闭旁路：恒等透传（零影响红线）
+            }
+            pending.append(chunk);
+            int cut = pending.length() - margin;
+            if (cut <= 0) {
+                return "";
+            }
+            // R7/T7.1 修正：发射点 = len - margin（保守未定型尾区），再逐规则将「跨界匹配」
+            // （start < cut < end——含未来字符可延长的未定型贪婪匹配）回退到匹配起点，
+            // 保证已下发字符不可能属于后续才会被命中的 PII；发射区匹配在完整 pending 上
+            // 贪心判定（最大化），与整段终稿脱敏同一匹配集（一致性单测保证）。
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                for (CompiledRule rule : compiled) {
+                    java.util.regex.Matcher m = rule.pattern().matcher(pending);
+                    while (m.find()) {
+                        if (m.start() < cut && m.end() > cut) {
+                            cut = m.start();
+                            changed = true;
+                        }
+                        if (m.end() == m.start()) {
+                            break; // 防零长匹配死循环
+                        }
+                    }
+                }
+            }
+            if (cut <= 0) {
+                return "";
+            }
+            String out = redact(pending.substring(0, cut));
+            pending.delete(0, cut);
+            return out;
+        }
+
+        /** 流收尾冲刷：剩余缓冲整段终检后下发（与 done 终稿同规则集） */
+        public String flush() {
+            if (pending.length() == 0) {
+                return "";
+            }
+            String rest = redact(pending.toString());
+            pending.setLength(0);
+            return rest;
+        }
+    }
+
     private record CompiledRule(String name, Pattern pattern) {
     }
 }

@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TenantAdminService（租户列表/建/启停/充值）、BillingStatsService（by-model/by-day/pricing-alerts）、审计按租户
 ### R9 Agent 授权治理（V113）
 - agent_grant + requires_authorization；申请/审批/拒绝/回收（判定查库）；执行闸门 4 对话入口；TENANT_ADMIN 角色授权
+### R7 流式 PII 脱敏（2026-12-30）
+- **T7.1/T7.2**：`PiiRedactionService.StreamFilter` 有状态滑动缓冲过滤器——发射点=len-margin 保守尾区 + 跨界匹配回退（贪婪匹配未来可延长场景），仅下发不可能再被跨边界命中的安全前缀；接入 AgentService chatStream delta 通道（`GEWU_PII_REDACT_ENABLED=true` 生效，默认关零影响），三条 done 路径前冲刷缓冲（流式显示与 done 终稿/留档一致）
+- **T7.3**：PiiRedactionStreamFilterTest 6 用例（跨 chunk 命中/分段=整段一致性/关闭旁路/未定型尾区/markdown 边界/跨迭代缓冲）；全量 566 绿
+
+### R6 可多实例（2026-12-30）
+- T6.1 调度 CAS 抢占（多实例双跳消除）／T6.2 gewu.task.pool-size 可配／T6.3 DEPLOY.md 多实例部署要点；ScheduleServiceTest +2 用例
+
+### 角色归属划分 RBAC（V115，2026-12-30）
+- TENANT_ADMIN 从 0 权限点授 9 项本租户管理权限；新增 agent:grants:manage / tenant:billing:manage / tenant:audit:view / tenant:model:manage；URL/方法/数据三层防线；docs/RBAC-MATRIX.md
+
 ### R5 运行时多租户适配（V114，2026-12-30）
 - **T5.1 调度租户化**：schedule 实体挂 tenantId（创建取上下文、兜底按创建者归属回查）；执行以调度行租户上下文运行（显式快照 + finally 清理防串号），余额预检对准该租户
 - **T5.2 异步上下文跨线程传递**：AsyncTaskDispatcher/agent_dispatch_batch 并行池**显式快照传参**（禁 InheritableThreadLocal——线程池复用串号）

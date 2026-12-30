@@ -657,6 +657,8 @@ public class AgentService implements SubAgentRunner {
         final java.util.concurrent.atomic.AtomicReference<String> effectiveModelRef = new java.util.concurrent.atomic.AtomicReference<>(targetModel);
         return Flux.create(sink -> {
             List<ChatMessage> messages = new ArrayList<>();
+            // V3.0.0 R7/T7.2：流式 delta 通道有状态滑动缓冲过滤器（GEWU_PII_REDACT_ENABLED=true 生效，默认关零影响）
+            final com.gewu.infrastructure.pii.PiiRedactionService.StreamFilter piiStream = piiRedactionService.newStreamFilter();
             // V2.17.x/M-7：标记 run 进行中（会话新消息改走 steering 通道而非并发新 run）
             final boolean steeringSession = sessionId != null && !sessionId.isBlank();
             if (docSystemContextFinal != null) {
@@ -965,7 +967,11 @@ public class AgentService implements SubAgentRunner {
                                 public void onPartialResponse(String partialResponse) {
                                     if (partialResponse != null && !partialResponse.isEmpty()) {
                                         pbuf.append(partialResponse);
-                                        sink.next(AgentStreamResponse.delta(partialResponse, iterNum));
+                                        // V3.0.0 R7/T7.2：delta 经滑动缓冲过滤器——仅安全前缀下发（跨 chunk PII 不再瞬时泄露）
+                                        String safeDelta = piiStream.push(partialResponse);
+                                        if (!safeDelta.isEmpty()) {
+                                            sink.next(AgentStreamResponse.delta(safeDelta, iterNum));
+                                        }
                                     }
                                 }
 
@@ -1049,6 +1055,11 @@ public class AgentService implements SubAgentRunner {
                     // 无工具请求 → 最终答案（正文已由 delta 流式推送，不再重复发 thought）
                     // V2.12.0 R3/T3.2：回答出站脱敏（默认关闭零影响；done 事件与会话留档同源一致）
                     if (!aiMessage.hasToolExecutionRequests()) {
+                        // V3.0.0 R7：收尾冲刷滑动缓冲残余（流式显示与 done 终稿一致）
+                        String piiTail = piiStream.flush();
+                        if (!piiTail.isEmpty()) {
+                            sink.next(AgentStreamResponse.delta(piiTail, iterNum));
+                        }
                         String text = piiRedactionService.redact(
                                 aiMessage.text() != null ? aiMessage.text() : "");
                         // V2.16.0 引证防线①：剥离越界 [n]（幻觉引用）——done/留档/前端同源一致
@@ -1084,6 +1095,10 @@ public class AgentService implements SubAgentRunner {
                                     "[循环守卫] 工具 '%s' 以相同参数重复调用 %d 次，终止本轮执行防死循环。",
                                     req.name(), repeat);
                             log.warn("[F1] {} sessionId={}", msg, sessionId);
+                            String piiTailF1 = piiStream.flush();
+                            if (!piiTailF1.isEmpty()) {
+                                sink.next(AgentStreamResponse.delta(piiTailF1, iterNum));
+                            }
                             sink.next(AgentStreamResponse.done(msg, iterNum, toolsUsed, effectiveModel,
                                     totalInputTokens.get(), totalOutputTokens.get()));
                             sink.complete();
@@ -1173,6 +1188,10 @@ public class AgentService implements SubAgentRunner {
                 if (sessionMode) {
                     persistAssistantExchange(sessionId, userId, effectiveModelRef.get(), limitText,
                             totalInputTokens.get(), totalOutputTokens.get(), toolTrace, turnRunId, evidenceJson);
+                }
+                String piiTailLimit = piiStream.flush();
+                if (!piiTailLimit.isEmpty()) {
+                    sink.next(AgentStreamResponse.delta(piiTailLimit, iteration.get()));
                 }
                 sink.next(AgentStreamResponse.done(
                         limitText, iteration.get(), toolsUsed, targetModel,
