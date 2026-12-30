@@ -3,6 +3,7 @@ package com.gewu.module.auth.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.gewu.common.BizException;
 import com.gewu.infrastructure.tenant.TenantContext;
+import com.gewu.module.auth.entity.SysModule;
 import com.gewu.module.auth.entity.SysPermission;
 import com.gewu.module.auth.entity.SysRole;
 import com.gewu.module.auth.entity.SysRolePermission;
@@ -11,12 +12,16 @@ import com.gewu.module.auth.mapper.SysPermissionMapper;
 import com.gewu.module.auth.mapper.SysRoleMapper;
 import com.gewu.module.auth.mapper.SysRolePermissionMapper;
 import com.gewu.module.auth.mapper.SysUserRoleMapper;
+import com.gewu.module.auth.mapper.SysModuleMapper;
+import com.gewu.module.billing.service.TenantResolverService;
+import com.gewu.module.user.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +43,9 @@ public class RoleManagementService {
     private final SysPermissionMapper permissionMapper;
     private final SysRolePermissionMapper rolePermissionMapper;
     private final SysUserRoleMapper userRoleMapper;
+    private final SysModuleMapper moduleMapper;
+    private final TenantResolverService tenantResolverService;
+    private final UserMapper userMapper;
 
     /** 角色可见视图：permissions 为权限点 code 集合 */
     public record RoleView(Long id, String code, String name, String description,
@@ -77,6 +85,64 @@ public class RoleManagementService {
         roleMapper.insert(role);
         replacePermissions(role.getId(), permissionIds);
         return toView(role);
+    }
+
+    /**
+     * R4.7 角色分级授权：角色权限配置的授予边界（不越权授予原则）。
+     *
+     * <ul>
+     *   <li>平台管理员（settings:manage）：无限制；</li>
+     *   <li>租户管理员（TENANT_ADMIN 角色）：可配置「全部租户适用」的权限点——
+     *       即平台专属模块（租户管理/链路回放/评测/平台设置）聚合之外的全部；</li>
+     *   <li>其余（含租户/自定义角色持有者）：仅可授予自己持有的权限点（自有边界）。</li>
+     * </ul>
+     */
+    public void enforceGrantBoundary(String username, List<Long> permissionIds) {
+        if (permissionIds == null || permissionIds.isEmpty()) {
+            return;
+        }
+        if (platformAdmin()) {
+            return;
+        }
+        boolean tenantAdmin = tenantResolverService != null
+                && tenantResolverService.rolesOf(username).contains("TENANT_ADMIN");
+        Set<String> allowed;
+        if (tenantAdmin) {
+            // 全部租户适用 = 全部权限点 − 平台专属模块聚合
+            Set<String> all = new HashSet<>(permissionMapper.selectList(null)
+                    .stream().map(SysPermission::getCode).toList());
+            for (SysModule m : moduleMapper.selectList(new LambdaQueryWrapper<SysModule>()
+                    .eq(SysModule::getPlatformOnly, 1))) {
+                if (m.getPermissionCodes() == null || m.getPermissionCodes().isBlank()) {
+                    continue;
+                }
+                Arrays.stream(m.getPermissionCodes().split(","))
+                        .map(String::trim).forEach(all::remove);
+            }
+            allowed = all;
+        } else {
+            var user = userMapper.selectOne(new LambdaQueryWrapper<com.gewu.module.user.entity.User>()
+                    .eq(com.gewu.module.user.entity.User::getUsername, username).last("LIMIT 1"));
+            allowed = user == null ? Set.of()
+                    : new HashSet<>(permissionMapper.selectCodesByUserId(user.getId()));
+        }
+        Set<Long> pidToCode = new HashSet<>();
+        for (SysPermission p : permissionMapper.selectList(null)) {
+            if (permissionIds.contains(p.getId()) && !allowed.contains(p.getCode())) {
+                pidToCode.add(p.getId());
+            }
+        }
+        if (!pidToCode.isEmpty()) {
+            throw new BizException(403, "包含超出自身权限边界的权限点，无法授予："
+                    + pidToCode.stream().map(String::valueOf).toList());
+        }
+    }
+
+    private boolean platformAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "settings:manage".equals(a.getAuthority()));
     }
 
     @Transactional

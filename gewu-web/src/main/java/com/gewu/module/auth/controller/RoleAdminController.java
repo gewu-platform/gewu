@@ -22,6 +22,11 @@ public class RoleAdminController {
 
     private final RoleManagementService roleService;
 
+    private String callerUsername() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null ? auth.getName() : null;
+    }
+
     private boolean platformAdmin() {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         return auth != null && auth.getAuthorities().stream()
@@ -49,9 +54,11 @@ public class RoleAdminController {
 
     @PostMapping
     public R<RoleManagementService.RoleView> create(@RequestBody Map<String, Object> body) {
+        String caller = callerUsername();
         List<Long> permissionIds = body.get("permissionIds") == null ? List.of()
                 : ((List<?>) body.get("permissionIds")).stream()
                         .map(x -> Long.valueOf(String.valueOf(x))).toList();
+        roleService.enforceGrantBoundary(caller, permissionIds);
         return R.success(roleService.create(
                 (String) body.get("code"),
                 (String) body.get("name"),
@@ -62,9 +69,13 @@ public class RoleAdminController {
     @PutMapping("/{id}")
     public R<RoleManagementService.RoleView> update(@PathVariable Long id,
                                                     @RequestBody Map<String, Object> body) {
+        String caller = callerUsername();
         List<Long> permissionIds = body.get("permissionIds") == null ? null
                 : ((List<?>) body.get("permissionIds")).stream()
                         .map(x -> Long.valueOf(String.valueOf(x))).toList();
+        if (permissionIds != null) {
+            roleService.enforceGrantBoundary(caller, permissionIds);
+        }
         return R.success(roleService.update(id,
                 (String) body.get("name"),
                 (String) body.get("description"),
