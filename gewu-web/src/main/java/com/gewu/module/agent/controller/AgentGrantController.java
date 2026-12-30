@@ -50,37 +50,41 @@ public class AgentGrantController {
 
     /** 管理员：待审批清单 */
     @GetMapping("/pending")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'agent:grants:manage')")
     public R<List<AgentGrant>> pending() {
         return R.success(grantService.pendingList(grantService.currentTenantId()));
     }
 
-    /** 管理员：某 Agent 的授权全表 */
+    /** 管理员：某 Agent 的授权全表（租户管理员仅本租户授权行） */
     @GetMapping("/agent/{agentId}")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'agent:grants:manage')")
     public R<List<AgentGrant>> byAgent(@PathVariable String agentId) {
-        return R.success(grantService.byAgent(agentId));
+        return R.success(grantService.byAgent(agentId,
+                grantService.isPlatformAdmin(username())));
     }
 
-    /** 管理员：审批通过 */
+    /** 管理员：审批通过（租户管理员仅本租户授权行） */
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'agent:grants:manage')")
     public R<AgentGrant> approve(@PathVariable Long id) {
+        grantService.assertManageable(id, username());
         return R.success(grantService.approve(id, username()));
     }
 
-    /** 管理员：拒绝（reason 落库） */
+    /** 管理员：拒绝（reason 落库；租户管理员仅本租户授权行） */
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'agent:grants:manage')")
     public R<AgentGrant> reject(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        grantService.assertManageable(id, username());
         String reason = body != null ? body.get("reason") : null;
         return R.success(grantService.reject(id, username(), reason));
     }
 
-    /** 管理员：回收（立即生效——判定查库） */
+    /** 管理员：回收（立即生效——判定查库；租户管理员仅本租户授权行） */
     @PostMapping("/{id}/revoke")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'agent:grants:manage')")
     public R<Void> revoke(@PathVariable Long id) {
+        grantService.assertManageable(id, username());
         grantService.revoke(id, username());
         return R.success(null);
     }

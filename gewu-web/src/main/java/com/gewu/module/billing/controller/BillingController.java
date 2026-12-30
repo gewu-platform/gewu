@@ -41,7 +41,7 @@ public class BillingController {
 
     /** 充值（仅 ADMIN；入审计） */
     @PostMapping("/recharge")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAuthority('settings:manage')")  // 平台级动作：给租户充值仅平台管理员
     public R<Map<String, Object>> recharge(@RequestBody Map<String, Object> body) {
         long tenantId = billingService.currentTenantId();
         BigDecimal amount = body.get("amount") != null ? new BigDecimal(String.valueOf(body.get("amount"))) : null;
@@ -52,7 +52,7 @@ public class BillingController {
 
     /** 计费流水（仅 ADMIN；对账/审计） */
     @GetMapping("/records")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:billing:manage')")
     public R<List<BillingRecord>> records(@RequestParam(defaultValue = "50") int limit) {
         long tenantId = billingService.currentTenantId();
         return R.success(billingService.records(tenantId, Math.min(limit, 200)));
@@ -60,21 +60,21 @@ public class BillingController {
 
     /** V3.0.0 R4 T4.2：按模型统计（近 N 天） */
     @GetMapping("/stats/by-model")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:billing:manage')")
     public R<List<java.util.Map<String, Object>>> statsByModel(@RequestParam(defaultValue = "7") int days) {
         return R.success(statsService.byModel(days));
     }
 
     /** V3.0.0 R4 T4.2：按日统计（近 N 天） */
     @GetMapping("/stats/by-day")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:billing:manage')")
     public R<List<java.util.Map<String, Object>>> statsByDay(@RequestParam(defaultValue = "7") int days) {
         return R.success(statsService.byDay(days));
     }
 
     /** V3.0.0 R4 T4.2：待补录价格告警（chat 模型无定价——漏计费风险清单） */
     @GetMapping("/pricing-alerts")
-    @PreAuthorize("hasAuthority('settings:manage')")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:billing:manage')")
     public R<List<java.util.Map<String, Object>>> pricingAlerts() {
         return R.success(statsService.pricingAlerts());
     }

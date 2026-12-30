@@ -25,7 +25,7 @@ import java.util.List;
  * <p>认证：挂在 /api/settings/** 下，SecurityConfig hasRole("ADMIN") 覆盖。</p>
  */
 @Slf4j
-@PreAuthorize("hasAuthority('settings:manage')")
+@PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:audit:view')")  // RBAC：租户管理员仅本租户（下方强制 tenantId）
 @RestController
 @RequestMapping("/api/settings/audit-logs")
 @RequiredArgsConstructor
@@ -46,6 +46,15 @@ public class AuditLogController {
             @RequestParam(required = false) Long tenantId,
             @RequestParam(defaultValue = "100") int limit) {
         int safeLimit = Math.min(Math.max(limit, 1), MAX_LIMIT);
+        // V3.0.0 RBAC：非平台管理员（settings:manage）强制 tenantId=本租户——传入参数被覆盖，杜绝越租户读审计
+        boolean platformAdmin = org.springframework.security.core.context.SecurityContextHolder.getContext()
+                .getAuthentication() != null
+                && org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()
+                        .getAuthorities().stream().anyMatch(a -> "settings:manage".equals(a.getAuthority()));
+        if (!platformAdmin) {
+            Long ctx = com.gewu.infrastructure.tenant.TenantContext.get();
+            tenantId = (ctx != null && ctx > 0) ? ctx : Long.valueOf(com.gewu.module.billing.service.TenantResolverService.DEFAULT_TENANT_ID);
+        }
 
         LambdaQueryWrapper<AuditLog> qw = new LambdaQueryWrapper<>();
         if (actor != null && !actor.isBlank()) {

@@ -172,11 +172,30 @@ public class AgentGrantService {
                 .orderByDesc(AgentGrant::getCreateTime));
     }
 
-    /** 某 Agent 的授权全表（管理视图） */
-    public List<AgentGrant> byAgent(String agentId) {
-        return grantMapper.selectList(new LambdaQueryWrapper<AgentGrant>()
+    /** 某 Agent 的授权全表（管理视图）；非平台管理员仅本租户授权行（RBAC 分层） */
+    public List<AgentGrant> byAgent(String agentId, boolean platformAdmin) {
+        LambdaQueryWrapper<AgentGrant> qw = new LambdaQueryWrapper<AgentGrant>()
                 .eq(AgentGrant::getAgentId, agentId)
-                .orderByDesc(AgentGrant::getCreateTime));
+                .orderByDesc(AgentGrant::getCreateTime);
+        if (!platformAdmin) {
+            qw.eq(AgentGrant::getTenantId, currentTenantId());
+        }
+        return grantMapper.selectList(qw);
+    }
+
+    /** V3.0.0 RBAC：审批操作租户校验——租户管理员仅可操作本租户授权行；平台管理员（ADMIN）不限 */
+    public void assertManageable(Long grantId, String username) {
+        AgentGrant g = grantMapper.selectById(grantId);
+        if (g == null) {
+            throw new IllegalArgumentException("授权记录不存在: " + grantId);
+        }
+        if (isPlatformAdmin(username)) {
+            return;
+        }
+        long tid = currentTenantId();
+        if (g.getTenantId() != null && g.getTenantId() != tid) {
+            throw new com.gewu.common.BizException(403, "无权操作其他租户的授权记录");
+        }
     }
     /** V3.0.0 R5：平台管理员判定（rolesOf 含 ADMIN；供子代理派发闸门跨层复用） */
     public boolean isPlatformAdmin(String username) {

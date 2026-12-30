@@ -103,26 +103,26 @@ public class SecurityConfig {
             .requestMatchers("/actuator/**").hasRole("ADMIN") // Agent 健康检查无需认证
                 // P1/mid-06：工具清单要求认证（原 permitAll 泄露内部工具面）；审批待办仅 ADMIN
                 .requestMatchers("/api/agent/tools").authenticated()
-                .requestMatchers("/api/agent/approval/pending").hasRole("ADMIN")
+                .requestMatchers("/api/agent/approval/pending").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // P8b 权限管控：Agent 定义管理与工具审批仅管理员（ROLE_ADMIN）
-                .requestMatchers("/api/settings/**").hasRole("ADMIN")
+                .requestMatchers("/api/settings/**").hasAnyRole("ADMIN", "TENANT_ADMIN") // RBAC：URL 层放行租户管理员，方法级 @PreAuthorize 权限点决定动词（V115 分层）
                 // V2.10.0 R2：历史 chunk 重索引为运维操作，仅管理员
-                .requestMatchers("/api/knowledge/reindex-tokens").hasRole("ADMIN")
+                .requestMatchers("/api/knowledge/reindex-tokens").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // V2.15.0 R4：库级重嵌入（换模型）与进度查询为运维操作，仅管理员
-                .requestMatchers("/api/knowledge/libraries/*/reembed/**").hasRole("ADMIN")
-                .requestMatchers("/api/knowledge/libraries/*/reembed").hasRole("ADMIN")
+                .requestMatchers("/api/knowledge/libraries/*/reembed/**").hasAnyRole("ADMIN", "TENANT_ADMIN")
+                .requestMatchers("/api/knowledge/libraries/*/reembed").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // V2.12.0 R1 T1.2：检索质量评测 runner 为运维操作，仅管理员
                 .requestMatchers("/api/evals/**").hasRole("ADMIN")
                 // V2.12.0 R2 T2.2：整体回放查询为运维操作，仅管理员
                 .requestMatchers("/api/trace/**").hasRole("ADMIN")
-                .requestMatchers("/api/agent/definitions/**").hasRole("ADMIN")
-                .requestMatchers("/api/agent/approval/approve").hasRole("ADMIN")
-                .requestMatchers("/api/agent/approval/reject").hasRole("ADMIN")
+                .requestMatchers("/api/agent/definitions/**").hasAnyRole("ADMIN", "TENANT_ADMIN")
+                .requestMatchers("/api/agent/approval/approve").hasAnyRole("ADMIN", "TENANT_ADMIN")
+                .requestMatchers("/api/agent/approval/reject").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // V2.11.0 R2：定时调度管理为运维操作，仅管理员（服务端强制，前端仅展示）
-                .requestMatchers("/api/schedules/**").hasRole("ADMIN")
+                .requestMatchers("/api/schedules/**").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // V2.22.0 R-A TA3：工作流定义管理（迁库后补齐 CRUD）仅管理员；
                 // 注意仅收口 /definitions/** 子路径——运行/列表/历史（/api/workflow/**）仍为认证用户
-                .requestMatchers("/api/workflow/definitions/**").hasRole("ADMIN")
+                .requestMatchers("/api/workflow/definitions/**").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 .requestMatchers("/actuator/**").hasRole("ACTUATOR") // 执行器需要 ACTUATOR 角色
                 .anyRequest().authenticated()                     // 其他请求必须认证（含 /api/chat/**、/api/service/**、/api/user/**）
             )

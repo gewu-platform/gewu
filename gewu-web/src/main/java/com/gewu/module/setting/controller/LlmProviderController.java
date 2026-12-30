@@ -32,7 +32,7 @@ import java.util.Map;
  * /api/agent/definitions/** 同级，如需收紧为 ADMIN 在 SecurityConfig 追加一行匹配即可。</p>
  */
 @Slf4j
-@PreAuthorize("hasAuthority('settings:manage')")
+@PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:model:manage')")  // RBAC：租户管理员管本租户模型/供应商（llm_provider 租户行拦截隔离）
 @RestController
 @RequestMapping("/api/settings")
 @RequiredArgsConstructor

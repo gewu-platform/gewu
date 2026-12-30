@@ -20,7 +20,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/settings")
 @RequiredArgsConstructor
-@PreAuthorize("hasAuthority('settings:manage')")
+@PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:model:manage')")  // RBAC：租户管理员管本租户模型/供应商（llm_provider 租户行拦截隔离）
 public class LlmModelController {
 
     private final LlmModelMapper llmModelMapper;
