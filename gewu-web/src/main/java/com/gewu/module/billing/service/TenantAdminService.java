@@ -25,6 +25,7 @@ public class TenantAdminService {
 
     private final TenantMapper tenantMapper;
     private final TenantBillingService billingService;
+    private final com.gewu.module.auth.service.TenantModuleService tenantModuleService;
     private final AuditService auditService;
 
     /** 建租户（名唯一）；初始化余额行（0 元） */
@@ -43,6 +44,8 @@ public class TenantAdminService {
         t.setPlan("standard");
         tenantMapper.insert(t);
         billingService.ensureBalance(t.getId());
+        // V3.0.0 R4.6：租户创建默认开通基础菜单模块集（对话/知识库/Prompt/监控/Agent/模型/工作流/调度/Bot/企业化管理）
+        tenantModuleService.ensureDefaults(t.getId());
         auditService.record("billing.tenant_create", "tenant", String.valueOf(t.getId()),
                 java.util.Map.of("name", t.getName()), true);
         log.info("[R4] 租户创建: id={}, name={}", t.getId(), t.getName());

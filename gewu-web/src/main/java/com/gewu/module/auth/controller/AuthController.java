@@ -41,6 +41,7 @@ public class AuthController {
     private final com.gewu.infrastructure.security.ClientIpResolver clientIpResolver;
     /** V2.22.0 R-B TB3：accessCodes 透出（前端统一权限判断） */
     private final com.gewu.module.auth.service.PermissionService permissionService;
+    private final com.gewu.module.auth.service.TenantModuleService tenantModuleService;
 
     /**
      * 用户登录
@@ -269,7 +270,9 @@ public class AuthController {
                 .createTime(user.getCreateTime())
                 .updateTime(user.getUpdateTime())
                 .admin(AdminAccounts.isAdmin(user.getUsername()))
-                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername()))
+                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername(), user.getTenantId()))
+                .tenantModules(tenantModuleService.enabledModuleCodes(
+                        user.getTenantId() != null ? user.getTenantId() : 1L).stream().sorted().toList())
                 .mustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()))
                 .tenantId(user.getTenantId())
                 .build();

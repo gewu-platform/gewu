@@ -43,4 +43,7 @@ public class UserInfoView {
 
     /** V3.0.0 R2 T2.1：归属租户 id（隔离判定以库内查询为准，此字段仅展示） */
     private Long tenantId;
+
+    /** V3.0.0 R4.6：本租户已开通菜单模块 code 集（前端导航过滤；空集=未启用模块治理） */
+    private java.util.List<String> tenantModules;
 }

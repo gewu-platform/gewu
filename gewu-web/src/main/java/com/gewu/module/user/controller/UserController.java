@@ -33,6 +33,7 @@ public class UserController {
     private final com.gewu.module.audit.service.AuditService auditService;
     /** V2.22.0 R-B TB3：accessCodes 透出 */
     private final com.gewu.module.auth.service.PermissionService permissionService;
+    private final com.gewu.module.auth.service.TenantModuleService tenantModuleService;
 
     /**
      * 获取当前用户信息
@@ -154,7 +155,9 @@ public class UserController {
                 .status(user.getStatus())
                 .createTime(user.getCreateTime())
                 .updateTime(user.getUpdateTime())
-                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername()))
+                .accessCodes(permissionService.accessCodesFor(user.getId(), user.getUsername(), user.getTenantId()))
+                .tenantModules(tenantModuleService.enabledModuleCodes(
+                        user.getTenantId() != null ? user.getTenantId() : 1L).stream().sorted().toList())
                 .build();
     }
 
