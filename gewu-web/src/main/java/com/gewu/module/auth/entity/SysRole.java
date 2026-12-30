@@ -29,5 +29,8 @@ public class SysRole {
 
     private String description;
 
+    /** V3.0.0 R4.5：归属租户（NULL=平台内置共享角色） */
+    private Long tenantId;
+
     private LocalDateTime createTime;
 }
