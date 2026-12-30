@@ -1078,8 +1078,9 @@ public class AgentService implements SubAgentRunner {
                     String buffered = partialBuf.toString();
                     if (aiMessage.text() != null && !aiMessage.text().isBlank()) {
                         // 若 delta 流出的内容与最终文本一致，无需重复发 thought；否则补发 thought 事件
+                        // V3.0.0 R7 复核修正：思考文本同为模型出站内容，流式下发前脱敏（与 delta/done 同规则集）
                         if (!buffered.equals(aiMessage.text())) {
-                            sink.next(AgentStreamResponse.thought(aiMessage.text(), iterNum));
+                            sink.next(AgentStreamResponse.thought(piiRedactionService.redact(aiMessage.text()), iterNum));
                         }
                     }
 
