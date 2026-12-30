@@ -331,7 +331,7 @@ public class ScheduleService implements DisposableBean {
     }
 
     /** visible for testing：纯函数便于 cron 解析单测 */
-    static LocalDateTime computeNextRun(String cron, Long intervalSeconds, LocalDateTime base) {
+    public static LocalDateTime computeNextRun(String cron, Long intervalSeconds, LocalDateTime base) {
         boolean hasCron = cron != null && !cron.isBlank();
         boolean hasInterval = intervalSeconds != null;
         if (hasCron == hasInterval) {

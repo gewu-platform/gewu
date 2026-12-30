@@ -42,6 +42,8 @@ public class User implements Serializable {
      * 用户昵称
      */
     private String nickname;
+    /** V3.0.0 R10/TR2：主体类型 human / bot（Bot 独立主体，并入用户体系） */
+    private String userType;
 
     /**
      * 头像URL

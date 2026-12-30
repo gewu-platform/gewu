@@ -32,7 +32,10 @@ public class GewuTenantLineHandler implements TenantLineHandler {
             "memory_entry",
             "schedule",
             "llm_provider",
-            "chat_session");
+            "chat_session",
+            // R10/TR2+TR3：Bot 触发器与消息收件箱（租户行）
+            "bot_trigger",
+            "agent_message_inbox");
 
     @Override
     public Expression getTenantId() {

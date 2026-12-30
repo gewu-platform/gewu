@@ -142,6 +142,16 @@ public class AgentRegistry {
      * 获取 Agent（缓存 → DB）
      */
     /** V3.0.0 R9 T9.4：Agent 是否受限（requires_authorization=1 需授权） */
+    /** V3.0.0 R10：Bot/Agent 归属租户（definition 行 tenant_id；查无返回 null） */
+    public Long tenantOf(String id) {
+        try {
+            var e = agentDefinitionMapper.selectById(id);
+            return e != null ? e.getTenantId() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public boolean isRestricted(String id) {
         AgentDefinitionEntity e = agentDefinitionMapper.selectById(id);
         return e != null && Integer.valueOf(1).equals(e.getRequiresAuthorization());

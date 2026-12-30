@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## [V3.0.0] - UNRELEASED（enterprise 分支单线：企业化多租户，Flyway V101~V114）
+## [V3.0.0] - UNRELEASED（enterprise 分支单线：企业化多租户，Flyway V101~V116）
 
 > 单线纪律：enterprise 分支承载全部企业化能力；develop 不做 tenantId 功能。里程碑收口时合入主线并出 Release。
 
@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TenantAdminService（租户列表/建/启停/充值）、BillingStatsService（by-model/by-day/pricing-alerts）、审计按租户
 ### R9 Agent 授权治理（V113）
 - agent_grant + requires_authorization；申请/审批/拒绝/回收（判定查库）；执行闸门 4 对话入口；TENANT_ADMIN 角色授权
+### R10 多 Agent 协作编排与自主 Bot（V116，2026-12-30）
+- **TR1 Agent 事件总线**：AgentEventBus 进程内发布/订阅（agent.turn_completed / subagent.done / inbox.message；发布失败隔离不阻断主链路）；SubAgentLifecyclePublisher 挂 publishAgentEvent；BotEventBridge 启动挂载 event 型触发器
+- **TR2 自主 Bot**：bot_trigger 触发器（schedule 型复用 ScheduleExecutionService 触发面——R5 租户上下文/预检/R6 CAS 全生效；schedule 行创建/启停/删除联动）；Bot 主体并入用户体系（sys_user.user_type='bot'，username=bot:{id}，禁登录）；BotExecutionService 统一收口（余额预检→收件箱注入→AsyncTaskDispatcher 异步派发→审计 agent.bot_triggered）
+- **TR3 消息互发**：agent_message_inbox 收件箱（unread/consumed）；send_agent_message 工具（SAFE 级，派发上下文来源标识）；@提及唤起（对话消息 @agentId 自动投递）；管理端点 /api/agent/bots/*
+- 取舍红线：Bot 不自主注册（管理员/租户管理员创建，agent:definitions:manage 闸门）；不碰 git/执行域；走既有工具风险边界与 R5.4 配额
 ### R7 流式 PII 脱敏（2026-12-30）
 - **T7.1/T7.2**：`PiiRedactionService.StreamFilter` 有状态滑动缓冲过滤器——发射点=len-margin 保守尾区 + 跨界匹配回退（贪婪匹配未来可延长场景），仅下发不可能再被跨边界命中的安全前缀；接入 AgentService chatStream delta 通道（`GEWU_PII_REDACT_ENABLED=true` 生效，默认关零影响），三条 done 路径前冲刷缓冲（流式显示与 done 终稿/留档一致）
 - **T7.3**：PiiRedactionStreamFilterTest 6 用例（跨 chunk 命中/分段=整段一致性/关闭旁路/未定型尾区/markdown 边界/跨迭代缓冲）；全量 566 绿

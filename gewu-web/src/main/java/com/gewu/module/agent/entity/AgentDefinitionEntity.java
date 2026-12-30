@@ -53,6 +53,9 @@ public class AgentDefinitionEntity implements Serializable {
 
     /** 是否启用（SMALLINT 1/0） */
     private Integer enabled;
+
+    /** V3.0.0 R10：归属租户（V108 列；实体此前未映射，Bot 执行归属判定需要） */
+    private Long tenantId;
     /** V3.0.0 R9：受限 Agent（1=需授权才可见/可执行；0/NULL=存量默认全员可见） */
     private Integer requiresAuthorization;
 

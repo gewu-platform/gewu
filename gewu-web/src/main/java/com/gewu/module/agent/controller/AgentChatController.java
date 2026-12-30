@@ -52,6 +52,8 @@ public class AgentChatController {
     // V3.0.0 R9 T9.4：Agent 授权闸门
     private final com.gewu.module.agent.service.AgentGrantService agentGrantService;
     private final com.gewu.module.agent.registry.AgentRegistry agentRegistry;
+    // V3.0.0 R10/TR3：@提及收件箱投递
+    private final com.gewu.module.agent.service.BotExecutionService botExecutionService;
 
     /**
      * Agent 对话（核心）：agentId 指定走定义，否则带全量工具
@@ -109,6 +111,8 @@ public class AgentChatController {
         usageQuotaService.checkQuota(currentUserId);
         // V3.0.0 R1 T1.3：余额预检（<=0 拒绝并提示充值）
         billingService.precheck(billingService.currentTenantId());
+        // V3.0.0 R10/TR3：@提及唤起——消息中的 @agentId 投递收件箱（Bot 立即消费）
+        deliverMentions(request.getMessage(), currentUserId);
         // V3.0.0 R9 T9.4：受限 Agent 授权闸门（smart 入口同样校验 agentId）
         assertAgentGrant(request.getAgentId());
         AgentResult result = agentService.chatSmart(
@@ -253,6 +257,35 @@ public class AgentChatController {
                 .iterations(iterations)
                 .modelId(result.getModelId())
                 .build();
+    }
+
+    /**
+     * V3.0.0 R10/TR3：@提及唤起——消息中 @agentId（存在且非当前目标）投递到其收件箱；
+     * 目标为 Bot 时立即唤起消费（BotExecutionService.deliver 内建）。异常隔离不阻断主链路。
+     */
+    private void deliverMentions(String message, Long userId) {
+        if (message == null || !message.contains("@")) {
+            return;
+        }
+        try {
+            String username = org.springframework.security.core.context.SecurityContextHolder
+                    .getContext().getAuthentication() != null
+                    ? org.springframework.security.core.context.SecurityContextHolder
+                            .getContext().getAuthentication().getName() : "unknown";
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("@([A-Za-z][A-Za-z0-9_-]{1,63})").matcher(message);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            while (m.find()) {
+                String agentId = m.group(1);
+                if (!seen.add(agentId) || agentRegistry.get(agentId) == null) {
+                    continue;
+                }
+                String content = message.substring(m.start()).trim();
+                botExecutionService.deliver(agentId, "user:" + username, content, null);
+            }
+        } catch (Exception e) {
+            log.warn("[Mention] @提及投递失败（隔离）：{}", e.getMessage());
+        }
     }
 
     /**

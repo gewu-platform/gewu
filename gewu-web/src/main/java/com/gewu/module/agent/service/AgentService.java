@@ -1070,6 +1070,9 @@ public class AgentService implements SubAgentRunner {
                         }
                         sink.next(AgentStreamResponse.done(text, iterNum, toolsUsed, effectiveModel,
                                 totalInputTokens.get(), totalOutputTokens.get()));
+                        // V3.0.0 R10/TR1：回合完成事件（Bot event 触发器订阅消费）
+                        lifecyclePublisher.publishAgentEvent(new com.gewu.module.agent.event.AgentEventBus.AgentEvent(
+                                "agent.turn_completed", finalAgentId, sessionId, null, text));
                         sink.complete();
                         return;
                     }

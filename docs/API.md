@@ -539,6 +539,18 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 
 执行闸门（T9.4）：`agent_definition.requires_authorization=1` 的 Agent 在 4 个对话入口 + 子代理派发入口（含 master 经 agent_dispatch 派生，R5 下沉）统一校验；未授权 403 并提示申请。
 
+### 自主 Bot（/api/agent/bots，R10/TR2+TR3，settings:manage ∨ agent:definitions:manage）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/api/agent/bots/{botId}/triggers` | 触发器列表 / 新建（schedule/event/manual；schedule 型同步落调度行，event 型即时挂事件总线） |
+| DELETE | `/api/agent/bots/triggers/{triggerId}` | 删除触发器（schedule 型同步清理调度行） |
+| POST | `/api/agent/bots/triggers/{triggerId}/enable\|disable` | 启停触发器（同步调度行） |
+| POST | `/api/agent/bots/{botId}/invoke` | 手动触发一轮（{task}；余额预检→收件箱注入→异步派发，返回 runId） |
+| GET/POST | `/api/agent/bots/{agentId}/inbox` | 收件箱列表（unread/consumed 过滤） / 投递消息（Bot 立即唤起消费） |
+
+Bot 定义本体沿用 Agent 定义端点（`config.role='bot'`）；Bot 主体为 sys_user.user_type='bot'（禁登录）；事件集：agent.turn_completed / subagent.done / inbox.message（进程内总线，多实例语义同 R6 声明）。
+
 ---
 ## 认证（/api/auth）
 

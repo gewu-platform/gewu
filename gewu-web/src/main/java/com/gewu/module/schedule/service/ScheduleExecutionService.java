@@ -292,6 +292,15 @@ public class ScheduleExecutionService {
     public record AgentMessagePayload(String agentId, String message) {
     }
 
+    /** V3.0.0 R10/TR2：agent_message 载荷序列化（BotTrigger 落调度行用） */
+    public static String agentMessagePayload(String agentId, String message) {
+        try {
+            return OBJECT_MAPPER.writeValueAsString(java.util.Map.of("agentId", agentId, "message", message));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("agent_message 载荷序列化失败: " + e.getMessage());
+        }
+    }
+
     /** creator_id（用户名）→ userId；查无或查询异常返回 null（由受理留档失败收尾） */
     private Long resolveCreatorUserId(com.gewu.module.schedule.entity.ScheduleEntity schedule) {
         try {

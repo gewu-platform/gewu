@@ -31,6 +31,22 @@ import java.util.function.Consumer;
 public class SubAgentLifecyclePublisher {
 
     /** 主会话 ID → 该会话流上注册的监听者列表 */
+
+    /** V3.0.0 R10/TR1：Agent 事件总线（进程内；发布失败不阻断主链路） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.agent.event.AgentEventBus agentEventBus;
+
+    /** 发布领域事件（turn 完成/子代理完成等；订阅方为 Bot 事件触发桥） */
+    public void publishAgentEvent(com.gewu.module.agent.event.AgentEventBus.AgentEvent event) {
+        if (agentEventBus == null) {
+            return;
+        }
+        try {
+            agentEventBus.publish(event);
+        } catch (Exception e) {
+            log.warn("[EventBus] 发布异常（隔离）：{}", e.getMessage());
+        }
+    }
     private final Map<String, CopyOnWriteArrayList<Consumer<AgentStreamResponse>>> listenersBySession =
             new ConcurrentHashMap<>();
 
