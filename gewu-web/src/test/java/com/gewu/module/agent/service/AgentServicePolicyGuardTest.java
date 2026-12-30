@@ -51,7 +51,10 @@ class AgentServicePolicyGuardTest {
         agentRegistry = mock(AgentRegistry.class);
         auditService = mock(AuditService.class);
         service = new AgentService(
-                toolRegistry, agentRegistry, mock(LangChain4jConfig.class), mock(LlmMonitorService.class),
+                toolRegistry, agentRegistry,
+                mock(com.gewu.module.agent.service.AgentGrantService.class),
+                mock(com.gewu.module.user.mapper.UserMapper.class),
+                mock(LangChain4jConfig.class), mock(LlmMonitorService.class),
                 mock(com.gewu.module.agent.service.ModelFailoverService.class),
                 mock(com.gewu.module.setting.service.LlmProviderService.class),
                 mock(ChatMessageService.class), mock(ChatSessionService.class), mock(TokenUsageService.class),

@@ -103,13 +103,21 @@ public class AgentDispatchBatchTool {
             for (int i = 0; i < workers.size(); i++) {
                 final String w = workers.get(i);
                 final String t = taskList.get(i);
+                final Long _tenantSnap = com.gewu.infrastructure.tenant.TenantContext.get(); // R5/T5.2 快照传参
                 futures.add(pool.submit(() -> {
+                    if (_tenantSnap != null && _tenantSnap > 0) {
+                        com.gewu.infrastructure.tenant.TenantContext.set(_tenantSnap);
+                    }
                     try {
                         var result = subAgentRunner.runSubAgent(w, t, ctx);
                         return new String[]{w, "ok", "完成（迭代 " + result.iterationCount() + " 次，工具 " + result.toolsUsed() + "）：\n" + result.finalAnswer()};
                     } catch (Exception e) {
                         log.warn("[agent_dispatch_batch] worker 执行失败：worker={}, {}", w, e.getMessage());
                         return new String[]{w, "fail", e.getMessage() == null ? "未知异常" : e.getMessage()};
+                    } finally {
+                        if (_tenantSnap != null && _tenantSnap > 0) {
+                            com.gewu.infrastructure.tenant.TenantContext.clear();
+                        }
                     }
                 }));
             }

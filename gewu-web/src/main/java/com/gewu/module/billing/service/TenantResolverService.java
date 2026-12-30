@@ -76,6 +76,20 @@ public class TenantResolverService {
      * V3.0.0 R9 T9.4：按 username 查角色 code 集合（ROLE 型授权判定用；查库失败降级空集）。
      * 内部先解析 userId（username → sys_user.id）。
      */
+    /** V3.0.0 R5/T5.1：按用户名解析归属租户（查无/异常回默认租户，兜底语义与 R4 审计一致） */
+    public long tenantOfUsername(String username) {
+        try {
+            var u = userMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.user.entity.User>()
+                    .eq(com.gewu.module.user.entity.User::getUsername, username).last("LIMIT 1"));
+            if (u != null && u.getTenantId() != null && u.getTenantId() > 0) {
+                return u.getTenantId();
+            }
+        } catch (Exception e) {
+            log.warn("[TenantResolver] 按用户名解析租户失败，回默认：user={}, err={}", username, e.getMessage());
+        }
+        return DEFAULT_TENANT_ID;
+    }
+
     public java.util.List<String> rolesOf(String username) {
         if (username == null || username.isBlank()) {
             return java.util.List.of();

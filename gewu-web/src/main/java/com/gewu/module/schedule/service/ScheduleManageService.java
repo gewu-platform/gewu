@@ -29,6 +29,7 @@ public class ScheduleManageService {
     private final ScheduleExecutionService executionService;
     private final WorkflowDefinitionRegistry definitionRegistry;
     private final TaskRuntimeService taskRuntimeService;
+    private final com.gewu.module.billing.service.TenantResolverService tenantResolverService;
 
     /** 全量调度列表 */
     public List<ScheduleEntity> list() {
@@ -52,6 +53,8 @@ public class ScheduleManageService {
         row.setPayloadRef(req.getPayloadRef().trim());
         row.setEnabled(req.getEnabled() == null || req.getEnabled() ? 1 : 0);
         row.setCreatorId(creatorId);
+        // V3.0.0 R5/T5.1：调度挂租户——请求上下文优先，兜底按创建者归属回查
+        row.setTenantId(resolveTenantId(creatorId));
         row.setUpdateTime(LocalDateTime.now());
         if (row.getEnabled() == 1) {
             row.setNextRunAt(ScheduleService.computeNextRun(
@@ -151,5 +154,15 @@ public class ScheduleManageService {
         if (definitionRegistry.get(workflowId) == null) {
             throw new BizException(400, "工作流定义不存在: " + workflowId);
         }
+    }
+
+    /** V3.0.0 R5/T5.1：调度归属租户——请求上下文优先（租户内创建），否则按创建者归属回查 */
+    private Long resolveTenantId(String creatorId) {
+        Long ctx = com.gewu.infrastructure.tenant.TenantContext.get();
+        if (ctx != null && ctx > 0) {
+            return ctx;
+        }
+        return creatorId != null ? tenantResolverService.tenantOfUsername(creatorId)
+                : com.gewu.module.billing.service.TenantResolverService.DEFAULT_TENANT_ID;
     }
 }

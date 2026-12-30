@@ -70,6 +70,8 @@ public class AgentService implements SubAgentRunner {
 
     private final ToolRegistry toolRegistry;
     private final AgentRegistry agentRegistry;
+    private final AgentGrantService agentGrantService;
+    private final com.gewu.module.user.mapper.UserMapper userMapper;
     private final LangChain4jConfig langChain4jConfig;
     private final LlmMonitorService llmMonitorService;
     // V2.24.0 R4：模型级 failover（429 闸门 + fallback 链 + auto fallback 状态机）
@@ -361,6 +363,21 @@ public class AgentService implements SubAgentRunner {
         }
         if (def.getConfig() != null && "master".equals(def.getConfig().getRole())) {
             throw new IllegalArgumentException("编排树仅一层：不允许派发 master 角色 Agent");
+        }
+        // V3.0.0 R9 复核修正（R5 下沉）：受限 Agent 授权闸门在派发入口而非仅 Controller——
+        // master 经 agent_dispatch 派生受限 worker 会绕过 Controller 层；判定查库（T9.3）
+        if (agentRegistry.isRestricted(workerAgentId)) {
+            Long _puid = ctx != null ? ctx.getParentUserId() : null;
+            String _uname = resolveUsernameById(_puid);
+            boolean _admin = agentGrantService.isPlatformAdmin(_uname);
+            if (agentGrantService.stateOf(workerAgentId, _uname, _admin)
+                    != AgentGrantService.GrantState.GRANTED) {
+                auditService.record("agent.grant_denied", "agent", workerAgentId,
+                        java.util.Map.of("via", "subagent_dispatch",
+                                "parentUserId", _puid == null ? -1L : _puid), false);
+                throw new IllegalStateException("子 Agent 「" + workerAgentId
+                        + "」 为受限 Agent 且当前用户未获授权（派发入口拒绝）");
+            }
         }
         // 独立子会话（mode=agent 标记来源），复用 C1 派生语义但不克隆父上下文——
         // 子任务应聚焦 task 本身，父会话摘要反而污染子上下文
@@ -1671,4 +1688,18 @@ public class AgentService implements SubAgentRunner {
         private String toolInput;
         private String observation;
     }
+    /** V3.0.0 R5：userId → username（授权判定需要用户名主体；查无返回 null） */
+    private String resolveUsernameById(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            var u = userMapper.selectById(userId);
+            return u != null ? u.getUsername() : null;
+        } catch (Exception e) {
+            log.warn("[Agent] userId→username 解析失败：userId={}, err={}", userId, e.getMessage());
+            return null;
+        }
+    }
+
 }

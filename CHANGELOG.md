@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [V3.0.0] - UNRELEASED（enterprise 分支单线：企业化多租户，Flyway V101~V114）
+
+> 单线纪律：enterprise 分支承载全部企业化能力；develop 不做 tenantId 功能。里程碑收口时合入主线并出 Release。
+
+### R1 计量计费（V101~V104）
+- llm_model 拆表 + 兼容视图；model_pricing 定价表；tenant_balance/billing_record；TenantBillingService（预检/充值/后扣幂等）+ PricingResolver；三入口计费挂钩、调度消耗归创建者租户
+### R2 组织租户（V105~V107）
+- tenant 表 + sys_user.tenant_id；TENANT_ADMIN 角色；must_change_password；租户拦截层（TenantContext + TenantLineInnerInterceptor + TenantContextFilter 挂 Security 链）
+### R3 资源隔离（V108~V110）
+- 九表置 tenant_id + 拦截白名单；向量检索 SQL 加租户过滤；库级 ACL（visibility + knowledge_library_share）；R3.5+R8 定义版本化（V111 快照/回滚/审计）
+### R4 企业管理面（V112）
+- TenantAdminService（租户列表/建/启停/充值）、BillingStatsService（by-model/by-day/pricing-alerts）、审计按租户
+### R9 Agent 授权治理（V113）
+- agent_grant + requires_authorization；申请/审批/拒绝/回收（判定查库）；执行闸门 4 对话入口；TENANT_ADMIN 角色授权
+### R5 运行时多租户适配（V114，2026-12-30）
+- **T5.1 调度租户化**：schedule 实体挂 tenantId（创建取上下文、兜底按创建者归属回查）；执行以调度行租户上下文运行（显式快照 + finally 清理防串号），余额预检对准该租户
+- **T5.2 异步上下文跨线程传递**：AsyncTaskDispatcher/agent_dispatch_batch 并行池**显式快照传参**（禁 InheritableThreadLocal——线程池复用串号）
+- **T5.3 受理预检一致**：异步派发受理点补租户余额预检（429 拒收，与同步入口同语义）
+- **T5.4 租户级工具/沙箱配额**（V114 tenant_tool_quota）：按租户 × 风险级（EXTERNAL/DANGEROUS）限并发/每分钟频次/日额，进程内实现（多实例退化单实例语义，对齐 RateLimitFilter 声明）；pool_code 预留不实现远程沙箱；超限模型可见拒绝串 + Retry-After + 审计 gent.tenant_quota_denied；管理端点 /api/billing/tool-quotas
+- **R9 闸门下沉**：受限 Agent 授权校验从 Controller 层下沉到子代理派发入口（master 经 agent_dispatch 派生同样受控，查库判定）
+
+
 ## [v2.24.0] - 2026-12-28（模型管理能力升级：Model Hub M1+M2 + R4 failover + R5 pin 严格性）
 
 ### Added（模型能力与目录，对标 OpenClaw Model Hub）

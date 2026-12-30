@@ -49,6 +49,8 @@ public class ScheduleEntity implements Serializable {
     private LocalDateTime nextRunAt;
 
     /** 创建人（用户名） */
+    /** V3.0.0 R5/T5.1：所属租户（创建时取请求上下文，兜底按创建者归属） */
+    private Long tenantId;
     private String creatorId;
 
     private LocalDateTime createTime;

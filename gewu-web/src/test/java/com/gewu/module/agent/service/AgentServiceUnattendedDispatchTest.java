@@ -69,7 +69,10 @@ class AgentServiceUnattendedDispatchTest {
         when(agentRegistry.isToolAllowed(any(AgentDefinition.class), anyString())).thenReturn(true);
 
         service = new AgentService(
-                toolRegistry, agentRegistry, langChain4jConfig, mock(LlmMonitorService.class),
+                toolRegistry, agentRegistry,
+                mock(com.gewu.module.agent.service.AgentGrantService.class),
+                mock(com.gewu.module.user.mapper.UserMapper.class),
+                langChain4jConfig, mock(LlmMonitorService.class),
                 mock(com.gewu.module.agent.service.ModelFailoverService.class),
                 mock(com.gewu.module.setting.service.LlmProviderService.class),
                 mock(ChatMessageService.class), mock(ChatSessionService.class), mock(TokenUsageService.class),

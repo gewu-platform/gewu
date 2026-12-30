@@ -494,6 +494,52 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 **客户端 IP 解析（P1/mid-05）**：限流/审计/登录三处统一走 `ClientIpResolver`——`gewu.security.trust-forwarded-for=false`（默认）取 `remoteAddr`（直连部署不可被 XFF 伪造绕过限流）；部署在会重写 XFF 的可信反代后置 true。
 
 ---
+## 企业化多租户（/api/billing + /api/agent/grants，V3.0.0 enterprise 分支：R1/R4/R5/R9）
+
+> 仅 `enterprise` 分支（V3.0.0）；develop 线不含租户语义。除余额/记录外均需 `settings:manage` 或对应闸门。
+
+### 计量计费（R1）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/billing/balance` | 本租户余额概览 |
+| POST | `/api/billing/recharge` | 充值（审计留档） |
+| GET | `/api/billing/records` | 计费流水（分页） |
+
+### 企业管理面（R4）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/api/billing/tenants` | 租户列表 / 建租户（名唯一 + 初始化余额行） |
+| POST | `/api/billing/tenants/{id}/enable\|disable` | 租户启停（停用即拒绝受理） |
+| POST | `/api/billing/tenants/{id}/recharge` | 给租户充值 |
+| GET | `/api/billing/stats/by-model` | 按模型聚合 calls/tokens/cost |
+| GET | `/api/billing/stats/by-day?days=N` | 近 N 天按日消费 |
+| GET | `/api/billing/pricing-alerts` | chat 模型无定价漏计费风险清单 |
+| GET | `/api/settings/audit-logs?tenantId=` | 审计列表按租户过滤（V112） |
+
+### 租户级工具配额（R5/T5.4）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/billing/tool-quotas?tenantId=` | 配额行 + 内置默认对照（EXTERNAL 8/30/1000、DANGEROUS 4/10/200：并发/每分钟/日额） |
+| PUT | `/api/billing/tool-quotas` | upsert 覆盖（riskLevel 仅 EXTERNAL/DANGEROUS；enabled=0 旁路不限；pool_code 预留） |
+
+超限语义（T5.4.3）：工具执行漏斗返回模型可见拒绝串（含 Retry-After 秒数）+ 审计 `agent.tenant_quota_denied`；进程内实现（多实例退化为单实例语义，对齐 RateLimitFilter 声明）。
+
+### Agent 授权治理（R9）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/agent/grants/state/{agentId}` | 我对某 Agent 的授权状态（GRANTED/PENDING/NONE；判定查库不信任缓存/JWT） |
+| POST | `/api/agent/grants/request/{agentId}` | 申请受限 Agent 使用授权（幂等防重，理由落库） |
+| GET | `/api/agent/grants/pending` | 待审批清单（settings:manage） |
+| GET | `/api/agent/grants/agent/{agentId}` | 某 Agent 授权全表（settings:manage） |
+| POST | `/api/agent/grants/{id}/approve\|reject\|revoke` | 审批/拒绝（reason 落库）/回收（立即生效）（settings:manage） |
+
+执行闸门（T9.4）：`agent_definition.requires_authorization=1` 的 Agent 在 4 个对话入口 + 子代理派发入口（含 master 经 agent_dispatch 派生，R5 下沉）统一校验；未授权 403 并提示申请。
+
+---
 ## 认证（/api/auth）
 
 | 方法 | 路径 | 说明 |

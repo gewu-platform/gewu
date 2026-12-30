@@ -97,7 +97,22 @@ public class ScheduleExecutionService {
      * 命中幂等键时<b>不新建任务、不重复执行</b>，直接返回既有行 runId；
      * idempotencyKey 为 null 时行为与 1 参版本完全一致（零改变）。</p>
      */
+    /**
+     * V3.0.0 R5/T5.1：调度执行以租户上下文运行——上下文取调度行 tenant_id（显式快照，禁线程池继承）；
+     * finally 清理避免调度线程串号。消耗记租户账（T5.1）。
+     */
     public String execute(com.gewu.module.schedule.entity.ScheduleEntity schedule, String idempotencyKey) {
+        long _tid = schedule.getTenantId() != null && schedule.getTenantId() > 0
+                ? schedule.getTenantId() : 1L;
+        com.gewu.infrastructure.tenant.TenantContext.set(_tid);
+        try {
+            return doExecute(schedule, idempotencyKey);
+        } finally {
+            com.gewu.infrastructure.tenant.TenantContext.clear();
+        }
+    }
+
+    private String doExecute(com.gewu.module.schedule.entity.ScheduleEntity schedule, String idempotencyKey) {
         // V3.0.0 R1 T1.3/T1.4：调度触发消耗归属调度创建者所在租户——执行前预检该租户余额（不足记日志跳过本轮，
         // 不阻断调度器：下轮再试；与对话入口的"直接拒绝"不同，调度场景失败仅告警不抛）
         try {

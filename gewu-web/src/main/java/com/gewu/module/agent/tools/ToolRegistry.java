@@ -47,6 +47,14 @@ public class ToolRegistry {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.gewu.module.agent.sandbox.SandboxRunner sandboxRunner;
 
+    /** V3.0.0 R5/T5.4：租户级工具配额（EXTERNAL/DANGEROUS；未装配=不限） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.agent.service.TenantToolQuotaService tenantToolQuotaService;
+
+    /** V3.0.0 R5/T5.4.3：配额拒绝审计 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.audit.service.AuditService quotaAuditService;
+
     /**
      * T7：容器就绪后自动扫描 tools 包的 @Component/@Service Bean 并注册。
      * ApplicationReadyEvent 时机：所有 Bean 已就绪，避免 @PostConstruct 期间
@@ -134,6 +142,27 @@ public class ToolRegistry {
         }
 
         // V2.1.0 B2/T2.1：策略要求沙箱 → 路由到子进程执行（SandboxRunner）
+        // V3.0.0 R5/T5.4：租户级工具配额（EXTERNAL/DANGEROUS；进程内实现，T5.4.3 超限模型可见+审计）
+        long _quotaTenant = com.gewu.infrastructure.tenant.TenantContext.getOrDefault();
+        boolean _quotaGated = tenantToolQuotaService != null && tenantToolQuotaService.isGated(risk)
+                && !tenantToolQuotaService.isUnlimited(_quotaTenant, risk);
+        if (_quotaGated) {
+            com.gewu.module.agent.service.TenantToolQuotaService.Decision _q =
+                    tenantToolQuotaService.tryAcquire(_quotaTenant, risk);
+            if (!_q.allowed()) {
+                log.warn("[TenantQuota] 拒绝执行：tool={}, risk={}, tenant={}, reason={}, retryAfter={}s",
+                        request.name(), risk.name(), _quotaTenant, _q.reason(), _q.retryAfterSeconds());
+                if (quotaAuditService != null) {
+                    quotaAuditService.record("agent.tenant_quota_denied", "tool", request.name(),
+                            java.util.Map.of("risk", risk.name(), "tenantId", _quotaTenant,
+                                    "reason", String.valueOf(_q.reason()),
+                                    "retryAfterSeconds", _q.retryAfterSeconds()), false);
+                }
+                return String.format("[租户配额拒绝] 工具 '%s' 因租户配额限制未执行（%s），请 %d 秒后重试。",
+                        request.name(), _q.reason(), _q.retryAfterSeconds());
+            }
+        }
+        try { // R5/T5.4：并发配额释放边界（覆盖沙箱路由与直执全部返回路径）
         if (sandboxPolicy != null && sandboxPolicy.requireSandbox(risk)) {
             if (sandboxRunner == null) {
                 log.warn("[Sandbox] 策略要求沙箱但运行器未装配：tool={}", request.name());
@@ -167,6 +196,11 @@ public class ToolRegistry {
         } catch (Exception e) {
             log.error("工具执行异常：{}", request.name(), e);
             return String.format("工具 '%s' 执行异常：%s", request.name(), e.getMessage());
+        }
+        } finally {
+            if (_quotaGated) {
+                tenantToolQuotaService.release(_quotaTenant, risk);
+            }
         }
     }
 

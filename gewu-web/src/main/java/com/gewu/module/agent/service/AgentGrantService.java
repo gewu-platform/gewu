@@ -178,4 +178,9 @@ public class AgentGrantService {
                 .eq(AgentGrant::getAgentId, agentId)
                 .orderByDesc(AgentGrant::getCreateTime));
     }
+    /** V3.0.0 R5：平台管理员判定（rolesOf 含 ADMIN；供子代理派发闸门跨层复用） */
+    public boolean isPlatformAdmin(String username) {
+        return username != null && tenantResolverService.rolesOf(username).contains("ADMIN");
+    }
+
 }

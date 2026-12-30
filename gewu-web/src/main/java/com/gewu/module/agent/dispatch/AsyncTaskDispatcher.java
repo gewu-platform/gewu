@@ -72,6 +72,10 @@ public class AsyncTaskDispatcher implements DisposableBean {
     /** runId → 执行线程（看门狗中断目标；任务开始执行时登记，结束时移除） */
     private final ConcurrentHashMap<String, Thread> runningThreads = new ConcurrentHashMap<>();
 
+    /** V3.0.0 R5/T5.3：异步受理预检（余额不足 429 拒收，与同步入口一致）；测试场景可为 null */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.gewu.module.billing.service.TenantBillingService billingService;
+
     /** V2.12.1 T3：看门狗调度线程池（execTimeoutMs<=0 时不创建） */
     private final ScheduledExecutorService watchdogPool;
 
@@ -140,6 +144,9 @@ public class AsyncTaskDispatcher implements DisposableBean {
      * @return 受理句柄 runId（与 task_runtime 行、生命周期事件三者同值）
      */
     public String submit(String taskType, String workerAgentId, String task, DispatchContext ctx) {
+        // V3.0.0 R5/T5.3：异步受理预检与同步链路一致——租户余额不足时 429 拒收（模型/调度可见）；
+        // 上下文未设（后台/测试）跳过。受理点拒绝即不留档（无 runId 泄漏）。
+        assertTenantBillingPrecheck();
         String runId = UUID.randomUUID().toString();
         // 受理即留档（queued）；落库失败不阻断执行（旁路留档语义）——无幂等键，与 V2.11.0 行为完全一致
         taskRuntimeService.recordQueued(runId, taskType,
@@ -190,12 +197,20 @@ public class AsyncTaskDispatcher implements DisposableBean {
     /** 提交执行 + 注册看门狗（受理公共尾段） */
     private String dispatch(String runId, String taskType, String workerAgentId, String task, DispatchContext ctx) {
         ScheduledFuture<?> watchdog = scheduleWatchdog(runId, workerAgentId);
+        // V3.0.0 R5/T5.2：受理线程显式快照租户上下文（禁 InheritableThreadLocal——线程池复用会串号）
+        final Long _tenantSnapshot = com.gewu.infrastructure.tenant.TenantContext.get();
         try {
             executor.execute(() -> {
                 runningThreads.put(runId, Thread.currentThread());
+                if (_tenantSnapshot != null && _tenantSnapshot > 0) {
+                    com.gewu.infrastructure.tenant.TenantContext.set(_tenantSnapshot);
+                }
                 try {
                     execute(runId, workerAgentId, task, ctx);
                 } finally {
+                    if (_tenantSnapshot != null && _tenantSnapshot > 0) {
+                        com.gewu.infrastructure.tenant.TenantContext.clear();
+                    }
                     runningThreads.remove(runId);
                     if (watchdog != null) {
                         watchdog.cancel(false);
@@ -286,4 +301,12 @@ public class AsyncTaskDispatcher implements DisposableBean {
             watchdogPool.shutdownNow();
         }
     }
+    /** V3.0.0 R5/T5.3：受理预检（与同步入口 billingService.precheck 语义一致；未装配/无上下文跳过） */
+    private void assertTenantBillingPrecheck() {
+        if (billingService == null || !com.gewu.infrastructure.tenant.TenantContext.isSet()) {
+            return;
+        }
+        billingService.precheck(com.gewu.infrastructure.tenant.TenantContext.getOrDefault());
+    }
+
 }
