@@ -54,6 +54,8 @@ class ScheduleServiceTest {
     @BeforeEach
     void setUp() {
         mapper = mock(ScheduleMapper.class);
+        // R6/T6.1：CAS 抢占默认成功（单实例语义回归）；抢占失败用例单独 stub 覆盖
+        org.mockito.Mockito.when(mapper.update(any(), any())).thenReturn(1);
         execution = mock(ScheduleExecutionService.class);
         ScheduledExecutorService noop = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r));
         noop.shutdownNow();
@@ -107,13 +109,14 @@ class ScheduleServiceTest {
 
         assertThat(triggered).isEqualTo(1);
         verify(execution).execute(eq(due), anyString());
+        // R6/T6.1：next_run_at 由 CAS 抢占写定（update eq 旧值 set 新值）；updateById 仅回写 last_run_at
+        verify(mapper).update(any(), any());
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
         verify(mapper).updateById(captor.capture());
         ScheduleEntity patch = captor.getValue();
         assertThat(patch.getId()).isEqualTo(1L);
         assertThat(patch.getLastRunAt()).isEqualTo(NOW);
-        // 间隔 60s：next = max(now, 原 next_run_at) + 60 = NOW + 60（慢轮询不快进）
-        assertThat(patch.getNextRunAt()).isEqualTo(NOW.plusSeconds(60));
+        assertThat(patch.getNextRunAt()).isNull();
     }
 
     @Test
@@ -127,9 +130,36 @@ class ScheduleServiceTest {
         when(execution.isTriggerFailed("run-2")).thenReturn(true);
 
         assertThat(service.tick(NOW)).isEqualTo(1);
+        // R6/T6.1：CAS 抢占写 next_run_at（失败也推进——execution 内部消化 failed，调度器照常抢占）；
+        // updateById 仅回写 last_run_at
+        verify(mapper).update(any(), any());
         ArgumentCaptor<ScheduleEntity> captor = ArgumentCaptor.forClass(ScheduleEntity.class);
         verify(mapper).updateById(captor.capture());
-        assertThat(captor.getValue().getNextRunAt()).isAfter(NOW);
+        assertThat(captor.getValue().getNextRunAt()).isNull();
+    }
+
+    @Test
+    void 多实例抢占失败_不触发执行_R6T6_1() {
+        ScheduleEntity due = schedule(3L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-claim");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        // 另一实例已 CAS 成功：本实例 update 影响行数 0 → 跳过触发
+        when(mapper.update(any(), any())).thenReturn(0);
+
+        assertThat(service.tick(NOW)).isEqualTo(0);
+        verify(execution, never()).execute(any(), anyString());
+    }
+
+    @Test
+    void CAS异常_回退旧语义照常触发_R6T6_1() {
+        ScheduleEntity due = schedule(4L, null, 60L, ScheduleExecutionService.TYPE_WORKFLOW_RUN, "wf-cas-err");
+        due.setNextRunAt(NOW.minusSeconds(5));
+        when(mapper.selectList(any())).thenReturn(List.of(due));
+        when(mapper.update(any(), any())).thenThrow(new RuntimeException("db blip"));
+        when(execution.execute(eq(due), anyString())).thenReturn("run-4");
+
+        assertThat(service.tick(NOW)).isEqualTo(1);
+        verify(execution).execute(eq(due), anyString());
     }
 
     // ==================== 3. 失败隔离 ====================

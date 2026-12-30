@@ -1,6 +1,7 @@
 package com.gewu.module.schedule.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.gewu.module.schedule.entity.ScheduleEntity;
 import com.gewu.module.schedule.mapper.ScheduleMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -178,8 +179,9 @@ public class ScheduleService implements DisposableBean {
         for (ScheduleEntity row : due) {
             // 逐任务完全隔离：单任务任何异常只告警，不影响其余任务与主循环
             try {
-                triggerOne(row, now);
-                triggered++;
+                if (triggerOne(row, now)) {
+                    triggered++;
+                }
             } catch (Exception e) {
                 log.warn("[Schedule] 调度触发异常（已隔离，继续其余任务）：id={}, name={}, err={}",
                         row.getId(), row.getName(), e.getMessage());
@@ -194,37 +196,59 @@ public class ScheduleService implements DisposableBean {
      * next_run_at 重算失败时降级为禁用位不动的原地告警（下次 tick 会重试触发——
      * V2.12.1 起重复投递由确定性幂等键去重，不会重复执行）。
      */
-    private void triggerOne(ScheduleEntity row, LocalDateTime now) {
+    /** @return true = 本实例抢占成功并完成触发；false = 抢占失败（其他实例已触发） */
+    private boolean triggerOne(ScheduleEntity row, LocalDateTime now) {
         LocalDateTime previousNext = row.getNextRunAt();
         log.info("[Schedule] 触发调度：id={}, name={}, payloadType={}, payloadRef={}",
                 row.getId(), row.getName(), row.getPayloadType(), row.getPayloadRef());
-        // V2.12.1 T2：确定性幂等键 = schedule:{id}:{scheduledTick 毫秒}（本轮 next_run_at 时间戳）。
-        // 同一触发点被重复投递（调度器重试/多实例双跳/next_run_at 回写失败后的下轮重扫）时，
-        // 幂等键命中既有受理行，不重复执行
-        String idempotencyKey = idempotencyKey(row.getId(), previousNext);
-        executeWithRetry(row, idempotencyKey);
-
-        // 回写 last_run_at + 重算 next_run_at（以本轮应触发时间为基准，避免慢轮询快进）
+        // 回写重算提前到抢占前（以本轮应触发时间为基准，避免慢轮询快进）
         LocalDateTime base = previousNext != null && previousNext.isAfter(now) ? previousNext : now;
         LocalDateTime next;
         try {
             next = computeNextRun(row, base);
         } catch (Exception e) {
-            // cron 解析失败等：不阻断主循环；next_run_at 保持原值（下轮重试），本轮触发已完成
-            log.warn("[Schedule] next_run_at 重算失败（保持原值下轮重试）：id={}, name={}, err={}",
+            // cron 解析失败等：不阻断主循环；next_run_at CAS 写回原值（下轮重试），语义与旧版一致
+            log.warn("[Schedule] next_run_at 重算失败（CAS 保持原值下轮重试）：id={}, name={}, err={}",
                     row.getId(), row.getName(), e.getMessage());
-            next = null;
+            next = previousNext;
         }
+
+        // V3.0.0 R6/T6.1：多实例抢占——CAS 式回写 next_run_at（乐观锁：eq 旧值 set 新值），
+        // 仅抢到（affected=1）的实例执行触发；输者直接跳过，多实例双跳不再依赖幂等键兜底。
+        // 幂等键保留作二道防线（实例在 CAS 后、执行前崩溃时的下轮重扫去重）。
+        int claimed;
+        try {
+            claimed = scheduleMapper.update(null, new LambdaUpdateWrapper<ScheduleEntity>()
+                    .eq(ScheduleEntity::getId, row.getId())
+                    .eq(ScheduleEntity::getNextRunAt, previousNext)
+                    .set(ScheduleEntity::getNextRunAt, next));
+        } catch (Exception e) {
+            // 抢占查询异常：回退旧语义（照常触发，幂等键兼底），不因 CAS 本身阻断调度
+            log.warn("[Schedule] CAS 抢占异常（回退旧语义）：id={}, err={}", row.getId(), e.getMessage());
+            claimed = 1;
+        }
+        if (claimed != 1) {
+            log.info("[Schedule] 抢占失败（其他实例已触发）：id={}, name={}", row.getId(), row.getName());
+            return false;
+        }
+
+        // V2.12.1 T2：确定性幂等键 = schedule:{id}:{scheduledTick 毫秒}（本轮 next_run_at 时间戳）。
+        // 同一触发点被重复投递（调度器重试/next_run_at 回写失败后的下轮重扫）时，
+        // 幂等键命中既有受理行，不重复执行
+        String idempotencyKey = idempotencyKey(row.getId(), previousNext);
+        executeWithRetry(row, idempotencyKey);
+
+        // next_run_at 已由 CAS 写定；此处仅回写 last_run_at
         try {
             ScheduleEntity patch = new ScheduleEntity();
             patch.setId(row.getId());
             patch.setLastRunAt(now);
-            patch.setNextRunAt(next);
             scheduleMapper.updateById(patch);
         } catch (Exception e) {
-            log.warn("[Schedule] 触发回写失败（不影响已触发的执行留档）：id={}, err={}",
+            log.warn("[Schedule] last_run_at 回写失败（不影响已触发的执行留档）：id={}, err={}",
                     row.getId(), e.getMessage());
         }
+        return true;
     }
 
     // ==================== V2.12.1 T2/T4：幂等键与触发重试 ====================

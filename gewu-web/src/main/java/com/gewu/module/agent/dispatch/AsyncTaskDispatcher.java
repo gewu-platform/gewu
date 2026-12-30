@@ -82,8 +82,9 @@ public class AsyncTaskDispatcher implements DisposableBean {
     @Autowired
     public AsyncTaskDispatcher(SubAgentRunner subAgentRunner, TaskRuntimeService taskRuntimeService,
                                AuditService auditService,
-                               @Value("${gewu.task.exec-timeout-ms:600000}") long execTimeoutMs) {
-        this(subAgentRunner, taskRuntimeService, defaultExecutor(), auditService, execTimeoutMs);
+                               @Value("${gewu.task.exec-timeout-ms:600000}") long execTimeoutMs,
+                               @Value("${gewu.task.pool-size:4}") int poolSize) {
+        this(subAgentRunner, taskRuntimeService, boundedExecutor(poolSize), auditService, execTimeoutMs);
     }
 
     /** 兼容入口：默认执行器 + 看门狗关闭（测试/脚本场景） */
@@ -115,8 +116,14 @@ public class AsyncTaskDispatcher implements DisposableBean {
     }
 
     private static ExecutorService defaultExecutor() {
+        return boundedExecutor(POOL_SIZE);
+    }
+
+    /** V3.0.0 R6/T6.2：池大小可配（gewu.task.pool-size，默认 4）——多实例按实例数线性叠加，部署时按核数与模型并发预算收紧 */
+    private static ExecutorService boundedExecutor(int poolSize) {
+        int size = poolSize > 0 ? poolSize : POOL_SIZE;
         AtomicInteger seq = new AtomicInteger();
-        return Executors.newFixedThreadPool(POOL_SIZE, r -> {
+        return Executors.newFixedThreadPool(size, r -> {
             Thread t = new Thread(r, "async-dispatch-" + seq.incrementAndGet());
             t.setDaemon(true);
             return t;

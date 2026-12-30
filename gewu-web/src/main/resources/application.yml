@@ -227,6 +227,8 @@ gewu:
   # interrupt（不强杀）；排队等待不计入执行时长
   task:
     exec-timeout-ms: ${GEWU_TASK_EXEC_TIMEOUT_MS:600000}
+    # R6/T6.2：异步派发池大小（每实例；多实例总并发 = 实例数 × pool-size，部署时按核数与模型并发预算收紧）
+    pool-size: ${GEWU_TASK_POOL_SIZE:4}
   # V2.12.1 T4：调度触发失败重试（指数退避）。retry-max=额外重试次数（0=关闭默认，建议生产 1）；
   # 重试幂等键加 :attempt-N 后缀；退避 = retry-backoff-ms × 2^(attempt-1)，
   # 睡眠在调度器线程上执行（与同步执行工作流阻塞 tick 的既有取舍一致）

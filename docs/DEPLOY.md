@@ -478,7 +478,14 @@ CGLIB 代理类只在**运行期**生成，正常编译/打包不会产生；若
 | `GEWU_RATELIMIT_IDLE_EVICT_SECONDS` | `600` | 空闲桶回收阈值（秒） |
 
 > 限流为**进程内令牌桶**，多实例部署时各实例独立计数。全局精确限流需改用 Redis 实现（见 ROADMAP V2.5.0）。
-> **V2.17.4（arch-02）**：本项目当前为单实例部署形态——限流/审批网关/SSE/调度/工作流定义注册等多组件不支持水平扩容，完整清单与升级路径见 [docs/TRUST-MODEL.md](./TRUST-MODEL.md)。
+> **V2.17.4（arch-02）**：本项目当前为单实例部署形态——限流/审批网关/SSE/调度/工作流定义注册等多组件不支持水平扩容，完整清单与升级路径见 [docs/TRUST-MODEL
+
+> **V3.0.0 R6（可多实例）**：调度双跳已由 CAS 抢占消除（T6.1），限流/配额仍是进程内单实例语义（各实例独立计数，总量 ≈ 单实例 × 实例数）——企业租户配额（tenant_tool_quota）同理；分布式限流/配额（Redis）列候选不强制。部署要点：
+> - `gewu.task.pool-size`（`GEWU_TASK_POOL_SIZE`，默认 4）：异步派发池**每实例**大小，总并发 = 实例数 × pool-size，按核数与模型并发预算收紧；
+> - Flyway：多实例同时启动时由 Flyway 自带数据库锁（PostgreSQL advisory lock）串行化迁移，无需额外配置；禁止 `out-of-order`，历史迁移文件一旦 apply 严禁修改（checksum 校验）；
+> - HikariCP `maximum-pool-size: 20` 为每实例上限，多实例时对齐 PG `max_connections`（实例数 × 20 + 运维余量）；
+> - SSE/审批网关：会话粘性由前端持长连接天然绑定单实例，多实例需 LB sticky-session 或改为 Redis 广播（候选，不强制）；
+> - 取舍：只保证「可多实例部署」，不做 K8s 编排/自动扩缩。.md](./TRUST-MODEL.md)。
 
 ### 安全与日志（P1/mid-05，2026-12-11）
 
