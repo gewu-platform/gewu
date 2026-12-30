@@ -106,7 +106,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/agent/approval/pending").hasAnyRole("ADMIN", "TENANT_ADMIN")
                 // P8b 权限管控：Agent 定义管理与工具审批仅管理员（ROLE_ADMIN）
                 .requestMatchers("/api/tenant-modules/**").hasAnyRole("ADMIN", "TENANT_ADMIN") // R4.6：模块开通
-        .requestMatchers("/api/roles/**").hasAnyRole("ADMIN", "TENANT_ADMIN") // R4.5：角色管理（方法级权限点分层）
+        .requestMatchers("/api/roles/**").hasAnyRole("ADMIN", "TENANT_ADMIN", "TENANT") // R4.5：角色管理（方法级权限点分层）
         .requestMatchers("/api/settings/**").hasAnyRole("ADMIN", "TENANT_ADMIN") // RBAC：URL 层放行租户管理员，方法级 @PreAuthorize 权限点决定动词（V115 分层）
                 // V2.10.0 R2：历史 chunk 重索引为运维操作，仅管理员
                 .requestMatchers("/api/knowledge/reindex-tokens").hasAnyRole("ADMIN", "TENANT_ADMIN")
