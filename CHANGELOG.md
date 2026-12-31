@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > 单线纪律：enterprise 分支承载全部企业化能力；develop 不做 tenantId 功能。里程碑收口时合入主线并出 Release。
 
 ### 租户视角代访（企业化 UI 重构 #2）
-- TenantContextFilter：平台管理员携带 `X-Tenant-Id` 头时以该租户上下文执行（进入租户视角）；名单外用户忽略该头。配套前端：租户管理主页（/admin/enterprise）+ 租户控制台（/tenant-console/:id）。
+- TenantContextFilter：平台管理员携带 `X-Tenant-Id` 头时以该租户上下文执行（进入租户视角）；名单外用户忽略该头。配套前端：租户管理主页（/admin/enterprise）+ 租户控制台
+- 代访只读：代访请求仅允许 GET/HEAD/OPTIONS，写方法 403（租户视角仅查询/导出）
+- 建租户自动创建默认「租户」(TENANT) 角色的主/管理账号（随机初始口令一次性透出 primaryAccount）
+- 用户账号：GET /api/user/members 平台管理员无参返回全量（MemberView 含 tenantId）；租户管理员绑定边界=「普通用户」+ 本租户自建角色
+- 内置角色：平台管理员可配置权限点/名称/描述（名单外仍只读；删除仍仅限自定义角色）（/tenant-console/:id）。
 
 ### R1 计量计费（V101~V104）
 - llm_model 拆表 + 兼容视图；model_pricing 定价表；tenant_balance/billing_record；TenantBillingService（预检/充值/后扣幂等）+ PricingResolver；三入口计费挂钩、调度消耗归创建者租户

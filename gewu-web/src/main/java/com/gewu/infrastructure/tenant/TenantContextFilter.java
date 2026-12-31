@@ -46,6 +46,17 @@ public class TenantContextFilter extends OncePerRequestFilter {
                     // V3.0.0：平台管理员代访——X-Tenant-Id 头有效时以该租户上下文执行
                     String override = request.getHeader(TENANT_OVERRIDE_HEADER);
                     if (override != null && override.matches("\\d{1,9}")) {
+                        // 进入租户视角：仅支持查询/导出（读方法），写操作直接 403
+                        String method = request.getMethod();
+                        if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)
+                                && !"OPTIONS".equalsIgnoreCase(method)) {
+                            response.setStatus(403);
+                            response.setCharacterEncoding("UTF-8");
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.getWriter().write(
+                                    "{\"code\":403,\"message\":\"租户视角仅支持查询/导出，不可新增或编辑\"}");
+                            return;
+                        }
                         TenantContext.set(Long.parseLong(override));
                     }
                 } else {

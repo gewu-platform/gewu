@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -37,25 +38,58 @@ public class MemberManagementService {
     private final SysUserRoleMapper userRoleMapper;
     private final PasswordEncoder passwordEncoder;
 
-    /** 成员可见视图（不含口令） */
+    /** 成员可见视图（不含口令）；tenantId 供平台管理员用户账号列表归属展示 */
     public record MemberView(Long id, String username, String nickname, String email,
-                             Integer status, String userType, LocalDateTime createTime,
+                             Long tenantId, Integer status, String userType, LocalDateTime createTime,
                              List<String> roles) {}
 
     public List<MemberView> list(Long tenantId) {
         List<User> users = userMapper.selectList(new LambdaQueryWrapper<User>()
                 .eq(User::getTenantId, tenantId)
                 .orderByDesc(User::getId));
-        return users.stream().map(u -> new MemberView(u.getId(), u.getUsername(), u.getNickname(),
-                u.getEmail(), u.getStatus(), u.getUserType(), u.getCreateTime(),
-                userRoleMapper.selectRoleCodesByUserId(u.getId()))).toList();
+        return users.stream().map(this::toMemberView).toList();
+    }
+
+    /** V3.0.0：平台管理员全量用户账号列表（跨租户；进入租户视角时仍走 list(tenantId)） */
+    public List<MemberView> listAll() {
+        List<User> users = userMapper.selectList(new LambdaQueryWrapper<User>().orderByDesc(User::getId));
+        return users.stream().map(this::toMemberView).toList();
+    }
+
+    private MemberView toMemberView(User u) {
+        return new MemberView(u.getId(), u.getUsername(), u.getNickname(), u.getEmail(),
+                u.getTenantId(), u.getStatus(), u.getUserType(), u.getCreateTime(),
+                userRoleMapper.selectRoleCodesByUserId(u.getId()));
     }
 
     /** 授权给成员的角色集：仅平台内置共享角色（tenant_id NULL）或本租户自定义角色 */
+    /**
+     * V3.0.0 角色绑定边界：租户管理员在租户内新建/绑定用户仅可绑「普通用户」(USER) 或本租户自建角色；
+     * 平台管理员不受限（可绑内置租户管理员/租户角色等）。
+     */
     public Set<Long> assignableRoleIds(Long tenantId) {
-        return roleMapper.selectList(new LambdaQueryWrapper<SysRole>()
+        Set<Long> ids = roleMapper.selectList(new LambdaQueryWrapper<SysRole>()
                 .and(w -> w.isNull(SysRole::getTenantId).or().eq(SysRole::getTenantId, tenantId)))
                 .stream().map(SysRole::getId).collect(Collectors.toSet());
+        if (!platformAdmin()) {
+            Set<Long> restricted = new HashSet<>();
+            SysRole userRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                    .eq(SysRole::getCode, "USER")
+                    .isNull(SysRole::getTenantId).last("LIMIT 1"));
+            if (userRole != null) {
+                restricted.add(userRole.getId());
+            }
+            roleMapper.selectList(new LambdaQueryWrapper<SysRole>().eq(SysRole::getTenantId, tenantId))
+                    .forEach(r -> restricted.add(r.getId()));
+            ids = restricted;
+        }
+        return ids;
+    }
+
+    private boolean platformAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "settings:manage".equals(a.getAuthority()));
     }
 
     @Transactional
@@ -154,6 +188,6 @@ public class MemberManagementService {
 
     private MemberView toView(User u, List<String> roles) {
         return new MemberView(u.getId(), u.getUsername(), u.getNickname(), u.getEmail(),
-                u.getStatus(), u.getUserType(), u.getCreateTime(), roles);
+                u.getTenantId(), u.getStatus(), u.getUserType(), u.getCreateTime(), roles);
     }
 }

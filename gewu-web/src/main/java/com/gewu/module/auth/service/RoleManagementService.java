@@ -147,7 +147,7 @@ public class RoleManagementService {
 
     @Transactional
     public RoleView update(Long roleId, String name, String description, List<Long> permissionIds) {
-        SysRole role = mustGetCustom(roleId);
+        SysRole role = mustGetEditableForUpdate(roleId);
         if (name != null && !name.isBlank()) {
             role.setName(name.trim());
         }
@@ -194,6 +194,28 @@ public class RoleManagementService {
                 rolePermissionMapper.insert(rp);
             }
         }
+    }
+
+    /**
+     * V3.0.0：内置角色（tenant_id NULL）由平台管理员可配置（权限点/名称/描述）——
+     * 名单外用户仍只读；自定义角色维持租户归属校验。删除仍仅限自定义角色（mustGetCustom）。
+     */
+    private SysRole mustGetEditableForUpdate(Long roleId) {
+        SysRole role = roleMapper.selectById(roleId);
+        if (role == null) {
+            throw new BizException(404, "角色不存在: " + roleId);
+        }
+        if (role.getTenantId() == null) {
+            if (!platformAdmin()) {
+                throw new BizException(403, "平台内置角色仅平台管理员可配置");
+            }
+            return role;
+        }
+        long currentTenantId = TenantContext.getOrDefault();
+        if (currentTenantId > 0 && !role.getTenantId().equals(currentTenantId)) {
+            throw new BizException(403, "无权操作其他租户的自定义角色");
+        }
+        return role;
     }
 
     private SysRole mustGetCustom(Long roleId) {

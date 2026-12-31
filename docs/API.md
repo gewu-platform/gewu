@@ -531,6 +531,17 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 
 平台管理员（AdminAccounts 名单）请求携带 `X-Tenant-Id: <租户ID>` 头时，`TenantContextFilter` 以该租户上下文执行本请求：所有白名单表（sys_user/agent_definition/knowledge_*/workflow_definition/memory_entry/schedule/llm_provider/chat_session/bot_*）查询自动追加 `tenant_id = ?` 过滤——即“进入租户”视角。名单外用户携带该头一律忽略（无越权面）。不带头时平台管理员保持跨租户旁路行为不变。
 
+
+**租户视角只读**：代访请求仅允许 GET/HEAD/OPTIONS，写方法直接 403（`租户视角仅支持查询/导出，不可新增或编辑`）。
+
+### 用户账号与租户主账号（V3.0.0 企业化模型修正）
+
+| 能力 | 说明 |
+|---|---|
+| GET `/api/user/members` | 平台管理员不带 tenantId 且未代访 → 全量用户（跨租户，MemberView 含 tenantId）；带 tenantId 或代访中 → 该租户用户；租户管理员始终本租户 |
+| POST `/api/billing/tenants` | 建租户自动创建默认「租户」(TENANT) 角色的主/管理账号（用户名默认=租户名，冲突追加 `_t{id}`；随机初始口令仅响应体内一次性透出 `primaryAccount`） |
+| PUT `/api/roles/{id}` | 内置角色（tenant_id NULL）权限点/名称/描述可由平台管理员配置（名单外仍 403）；删除仍仅限自定义角色 |
+| 角色绑定边界 | 租户管理员在租户内建/绑用户仅可绑「普通用户」(USER) 或本租户自建角色；平台管理员不受限 |
 ### Agent 授权治理（R9）
 
 | 方法 | 路径 | 说明 |

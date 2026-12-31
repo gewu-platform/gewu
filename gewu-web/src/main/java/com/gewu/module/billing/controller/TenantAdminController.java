@@ -29,8 +29,13 @@ public class TenantAdminController {
     }
 
     @PostMapping
-    public R<Tenant> create(@RequestBody Map<String, String> body) {
-        return R.success(tenantAdminService.create(body.get("name")));
+    public R<Map<String, Object>> create(@RequestBody Map<String, String> body) {
+        Tenant t = tenantAdminService.create(body.get("name"));
+        // V3.0.0：建租户自动创建主账号——明文初始口令仅此一次透出给平台管理员
+        TenantAdminService.PrimaryAccount account = tenantAdminService.lastPrimaryAccount();
+        return R.success(Map.of(
+                "tenant", t,
+                "primaryAccount", account == null ? Map.of() : Map.of("username", account.username(), "password", account.password())));
     }
 
     @PostMapping("/{id}/status")

@@ -44,6 +44,12 @@ public class MemberAdminController {
     @GetMapping
     public R<List<MemberManagementService.MemberView>> list(
             @RequestParam(required = false) Long tenantId) {
+        // V3.0.0 用户账号管理：平台管理员不带 tenantId 且未进入租户视角 → 全量用户；否则按租户
+        if (platformAdmin() && tenantId == null
+                && (com.gewu.infrastructure.tenant.TenantContext.get() == null
+                    || com.gewu.infrastructure.tenant.TenantContext.get() <= 0)) {
+            return R.success(memberService.listAll());
+        }
         return R.success(memberService.list(resolveTenantId(tenantId)));
     }
 
