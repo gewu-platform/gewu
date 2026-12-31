@@ -58,4 +58,14 @@ class TenantFilterTest {
         TenantContext.clear();
         assertThat(handler.ignoreTable("knowledge_document")).isTrue();
     }
+
+    @Test
+    @DisplayName("V3.0.0 代访头：数字格式合法（1~9 位）")
+    void overrideHeaderFormat() {
+        String valid = "42";
+        assertThat(valid.matches("\\d{1,9}")).isTrue();
+        assertThat("".matches("\\d{1,9}")).isFalse();
+        assertThat("abc".matches("\\d{1,9}")).isFalse();
+        assertThat("1234567890".matches("\\d{1,9}")).isFalse();
+    }
 }

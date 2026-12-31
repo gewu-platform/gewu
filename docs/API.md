@@ -527,6 +527,10 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 
 超限语义（T5.4.3）：工具执行漏斗返回模型可见拒绝串（含 Retry-After 秒数）+ 审计 `agent.tenant_quota_denied`；进程内实现（多实例退化为单实例语义，对齐 RateLimitFilter 声明）。
 
+### 租户视角代访（V3.0.0 企业化 UI 重构）
+
+平台管理员（AdminAccounts 名单）请求携带 `X-Tenant-Id: <租户ID>` 头时，`TenantContextFilter` 以该租户上下文执行本请求：所有白名单表（sys_user/agent_definition/knowledge_*/workflow_definition/memory_entry/schedule/llm_provider/chat_session/bot_*）查询自动追加 `tenant_id = ?` 过滤——即“进入租户”视角。名单外用户携带该头一律忽略（无越权面）。不带头时平台管理员保持跨租户旁路行为不变。
+
 ### Agent 授权治理（R9）
 
 | 方法 | 路径 | 说明 |
