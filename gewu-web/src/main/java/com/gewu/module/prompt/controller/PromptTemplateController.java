@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -78,7 +79,19 @@ public class PromptTemplateController {
     /**
      * 回滚模板版本。P0/sec-06：全局模板仅管理员可写
      */
-    @PostMapping("/rollback")
+    /**
+ * 删除模板（UI 对标审计补齐：此前模板无删除能力，误建/废弃模板无法清理）。
+ * P0/sec-06：全局模板仅管理员可写（同 create/rollback 闸门）。
+ */
+@DeleteMapping("/templates/{name}")
+public R<Void> deleteTemplate(@PathVariable String name) {
+    requireAdminForTemplateWrite();
+    log.info("删除 Prompt 模板请求：name={}", name);
+    promptTemplateService.deleteTemplate(name);
+    return R.success(null);
+}
+
+@PostMapping("/rollback")
     public R<PromptTemplate> rollbackTemplate(@RequestBody @Valid PromptRollbackRequest request) {
         requireAdminForTemplateWrite();
         log.info("回滚 Prompt 模板请求：name={}, targetVersion={}", request.getName(), request.getTargetVersion());

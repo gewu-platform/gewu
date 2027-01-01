@@ -190,6 +190,17 @@ public class PromptTemplateService {
     }
 
     /**
+     * 删除模板（按名称）。对齐 create/rollback 的管理员闸门（Controller 层已校验）。
+     */
+    public void deleteTemplate(String name) {
+        PromptTemplate latest = promptTemplateMapper.selectLatestVersion(name);
+        if (latest == null) {
+            throw new com.gewu.common.BizException(404, "模板不存在: " + name);
+        }
+        promptTemplateMapper.deleteById(latest.getId());
+    }
+
+    /**
      * 替换 {variable} 占位符
      */
     public String fillTemplate(String template, Map<String, String> variables) {
