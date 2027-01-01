@@ -84,9 +84,14 @@ public class AgentDefinitionController {
                 .build();
         AgentDefinition created = agentRegistry.register(definition);
         // V2.4.0 C2：审计——Agent 定义创建（写在写操作成功之后，失败不记）
+        // BUG-1 修复（冒烟实证）：Map.of 不允许 null 值——config.role 为 null（缺省创建）时
+        // NPE 导致客户端 500 但定义已入库（先写库后审计），且 agent.create 审计永不落库。
+        // 改 HashMap 容错。
+        java.util.Map<String, String> auditDetail = new java.util.HashMap<>();
+        auditDetail.put("name", definition.getName());
+        auditDetail.put("role", definition.getConfig() == null ? null : definition.getConfig().getRole());
         auditService.record(request, "agent.create", "agent_definition", definition.getId(),
-                java.util.Map.of("name", definition.getName(), "role",
-                        definition.getConfig() == null ? null : definition.getConfig().getRole()), true);
+                auditDetail, true);
         return R.success(created);
     }
 
@@ -206,7 +211,11 @@ public class AgentDefinitionController {
                 com.gewu.module.workflow.service.DefinitionVersionService.TYPE_AGENT, id, versionNo);
         AgentDefinition definition;
         try {
-            definition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, AgentDefinition.class);
+            // BUG-2 配套修复：裸 ObjectMapper 缺 JSR310 模块，AgentConfig 含 LocalDateTime 反序列化失败
+            definition = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                    .disable(com.fasterxml.jackson.databind.DeserializationFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE)
+                    .readValue(json, AgentDefinition.class);
         } catch (Exception e) {
             throw new com.gewu.common.BizException(500, "快照反序列化失败: " + e.getMessage());
         }

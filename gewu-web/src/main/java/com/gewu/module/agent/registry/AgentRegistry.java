@@ -33,7 +33,13 @@ public class AgentRegistry {
     // V3.0.0 R8：定义版本快照（更新前留档被覆盖版）
     private final com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper versionSnapshotMapper;
     private final ToolRegistry toolRegistry;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // BUG-2 修复（冒烟实证）：改用 Spring 注入的 ObjectMapper（含 JSR310 模块）——
+    // 裸 new ObjectMapper() 序列化含 LocalDateTime 的实体抛 Java 8 date/time 异常，
+    // R8 定义快照静默失败（仅 WARN），版本链恒空、回滚 404
+    private final com.fasterxml.jackson.databind.ObjectMapper springObjectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     /** Agent 内存缓存（仅启用项） */
     private final Map<String, AgentDefinition> agentCache = new ConcurrentHashMap<>();
@@ -94,7 +100,7 @@ public class AgentRegistry {
                         .last("LIMIT 1"));
                 int seq = existing.isEmpty() ? 1 : existing.get(0).getVersionNo() + 1;
                 snap.setVersionNo(seq);
-                snap.setSnapshotJson(objectMapper.writeValueAsString(prev));
+                snap.setSnapshotJson(objectMapper.writeValueAsString(toDefinition(prev)));
                 versionSnapshotMapper.insert(snap);
             }
         } catch (Exception e) {

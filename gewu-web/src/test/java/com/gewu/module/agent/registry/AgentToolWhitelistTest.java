@@ -28,7 +28,8 @@ class AgentToolWhitelistTest {
     void setUp() {
         toolRegistry = mock(ToolRegistry.class);
         registry = new AgentRegistry(mock(AgentDefinitionMapper.class),
-                mock(com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper.class), toolRegistry);
+                mock(com.gewu.module.workflow.mapper.DefinitionVersionSnapshotMapper.class), toolRegistry,
+                new com.fasterxml.jackson.databind.ObjectMapper());
     }
 
     private ToolSpecification spec(String name) {
