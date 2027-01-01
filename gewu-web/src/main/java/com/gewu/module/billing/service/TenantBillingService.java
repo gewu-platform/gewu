@@ -52,8 +52,10 @@ public class TenantBillingService {
 
     /** 默认租户 id（R2 前恒定；后续从请求上下文/租户解析器取） */
     public long currentTenantId() {
-        return DEFAULT_TENANT_ID;
-        // R2：切 TenantResolverService.tenantOf(userId, user.tenantId)——默认租户语义收敛过渡
+        // V3.0.0 冒烟实证修复：扣减归属取当前租户上下文（Bot/异步链路已按 R5 T5.2 显式快照传递，
+        // 同步链路由 TenantContextFilter 设定）；未设时回退默认租户（后台旁路语义不变）
+        Long t = com.gewu.infrastructure.tenant.TenantContext.get();
+        return (t != null && t > 0) ? t : DEFAULT_TENANT_ID;
     }
 
     /** 余额行（不存在则初始化 0） */
