@@ -103,6 +103,20 @@ public class AgentDefinitionController {
         if (req.getId() == null || agentRegistry.get(req.getId()) == null) {
             return R.error(400, "Agent 不存在: " + req.getId());
         }
+        // P0 修复（隔离冒烟实证）：写路径租户归属校验——读路径有 TenantLine 过滤、写路径此前无归属校验，
+        // 跨租户管理员可篡改任意租户的 Agent 定义（IDOR/BOLA，含 systemPrompt 提示注入面）。
+        // 平台管理员（AdminAccounts 名单）跨租户治理放行；其余写者必须与目标定义同租户。
+        java.util.Set<String> adminWriteBypass = java.util.Set.copyOf(
+                com.gewu.infrastructure.security.AdminAccounts.USERNAMES);
+        if (!adminWriteBypass.contains(request.getUserPrincipal().getName())) {
+            Long targetTenant = agentRegistry.tenantOf(req.getId());
+            Long callerTenant = com.gewu.infrastructure.tenant.TenantContext.isSet()
+                    ? com.gewu.infrastructure.tenant.TenantContext.get() : null;
+            if (targetTenant == null || callerTenant == null
+                    || !targetTenant.equals(callerTenant)) {
+                return R.error(404, "Agent 不存在: " + req.getId());
+            }
+        }
         AgentDefinition existing = agentRegistry.get(req.getId());
         AgentDefinition definition = AgentDefinition.builder()
                 .id(req.getId())
@@ -147,6 +161,18 @@ public class AgentDefinitionController {
     public R<Void> deleteDefinition(@PathVariable String id, jakarta.servlet.http.HttpServletRequest request) {
         if (agentRegistry.get(id) == null) {
             return R.error(400, "Agent 不存在: " + id);
+        }
+        // P0 同款归属校验（delete 写路径）
+        java.util.Set<String> adminDeleteBypass = java.util.Set.copyOf(
+                com.gewu.infrastructure.security.AdminAccounts.USERNAMES);
+        if (!adminDeleteBypass.contains(request.getUserPrincipal().getName())) {
+            Long targetTenant = agentRegistry.tenantOf(id);
+            Long callerTenant = com.gewu.infrastructure.tenant.TenantContext.isSet()
+                    ? com.gewu.infrastructure.tenant.TenantContext.get() : null;
+            if (targetTenant == null || callerTenant == null
+                    || !targetTenant.equals(callerTenant)) {
+                return R.error(404, "Agent 不存在: " + id);
+            }
         }
         agentRegistry.delete(id);
         // V2.4.0 C2：审计——Agent 定义删除
