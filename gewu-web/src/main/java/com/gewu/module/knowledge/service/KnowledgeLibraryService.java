@@ -196,10 +196,10 @@ public class KnowledgeLibraryService extends ServiceImpl<KnowledgeLibraryMapper,
             throw new IllegalArgumentException("知识库不存在: " + id);
         }
         if (lib.getIsDefault() != null && lib.getIsDefault() == 1) {
-            throw new IllegalStateException("默认知识库不允许删除");
+            throw new com.gewu.common.BizException(403, "默认知识库不允许删除");
         }
         if (EVALS_LIBRARY_ID.equals(id)) {
-            throw new IllegalStateException("评测知识库不允许删除（评测资产保护）");
+            throw new com.gewu.common.BizException(403, "评测知识库不允许删除（评测资产保护）");
         }
         List<KnowledgeDocument> docs = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getKbId, id)
