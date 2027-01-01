@@ -28,6 +28,7 @@ class TenantBillingServiceTest {
     private TenantBalanceMapper balanceMapper;
     private BillingRecordMapper recordMapper;
     private TenantBillingService service;
+    // V3.0.1 B4.4：新增兑底价判定依赖（LlmModelMapper）——默认 mock 返回 null = 未配置定价
 
     private TenantBalance balanceRow;
 
@@ -35,7 +36,8 @@ class TenantBillingServiceTest {
     void setUp() {
         balanceMapper = mock(TenantBalanceMapper.class);
         recordMapper = mock(BillingRecordMapper.class);
-        service = new TenantBillingService(balanceMapper, recordMapper, mock(AuditService.class));
+        service = new TenantBillingService(balanceMapper, recordMapper, mock(AuditService.class),
+                mock(com.gewu.module.setting.mapper.LlmModelMapper.class));
         balanceRow = new TenantBalance();
         balanceRow.setTenantId(1L);
         balanceRow.setBalance(new BigDecimal("5.00"));

@@ -304,6 +304,14 @@ gewu:
 | POST | `/providers/{id}/activate` | 激活（chat 即时生效；embedding 见重建方案） |
 | POST | `/providers/{id}/test` | 连通性测试（chat 微补全 / embedding 测维度） |
 
+**V3.0.1 B4.1：平台模型只读视图（租户管理员可达性）**——模型挂载层级诊断：模型条目挂在平台级
+provider（llm_provider 行 model_name）下，`llm_model` 拆表行存量未建，租户管理员调
+`GET /api/settings/llm-models` 恒返回 `[]`，pricing-alerts 补救指令无法闭环。新增端点：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/settings/platform-models?name=` | 平台模型清单只读视图（TENANT_ADMIN `tenant:model:manage` 可读）：合并 llm_model 条目与平台 provider 兑底行（kind=model / provider-fallback）；一律脱敏，不含任何密钥字段；读操作落审计 `platform.model_view_read` |
+
 **模型能力标记（V2.5.0 M1.3）**：Provider 配置含 `capability` 字段（`text` 默认 / `multimodal`）。
 对话侧据此做图片能力门禁——纯文本模型收到图片时返回 400 并附可读提示（含模型名与处置建议），
 而非把图片发到模型侧换来晦涩报错。**未显式配置时按 `text` 处理**（安全默认）。
@@ -516,6 +524,7 @@ cron 表达式（Spring CronExpression，6 位秒开头）与固定间隔秒数�
 | GET | `/api/billing/stats/by-model` | 按模型聚合 calls/tokens/cost |
 | GET | `/api/billing/stats/by-day?days=N` | 近 N 天按日消费 |
 | GET | `/api/billing/pricing-alerts` | chat 模型无定价漏计费风险清单 |
+| GET | `/api/billing/stats/fallback-pricing?tenantId=&days=` | 兑底价计费次数角标（审计事件 `billing.fallback_pricing` 计数，V3.0.1 B4.4；平台管理员可跨租户传 tenantId，租户侧不带则按本租户） |
 | GET | `/api/settings/audit-logs?tenantId=` | 审计列表按租户过滤（V112） |
 
 ### 租户级工具配额（R5/T5.4）

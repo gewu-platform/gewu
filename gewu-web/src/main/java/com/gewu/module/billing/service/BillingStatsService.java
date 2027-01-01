@@ -26,6 +26,8 @@ public class BillingStatsService {
 
     private final BillingRecordMapper recordMapper;
     private final LlmModelMapper llmModelMapper;
+    // V3.0.1 B4.4：兑底价计费角标计数（audit_log 全量表读）
+    private final com.gewu.module.audit.mapper.AuditLogMapper auditLogMapper;
 
     /** 按模型统计（近 N 天 charge 流水）：{modelRef, calls, inputTokens, outputTokens, cost} */
     public List<Map<String, Object>> byModel(int days) {
@@ -95,6 +97,31 @@ public class BillingStatsService {
                 out.add(x);
             }
         }
+        return out;
+    }
+
+    /**
+     * V3.0.1 B4.4：兑底价计费次数（Admin 概览角标数据源）——审计事件 billing.fallback_pricing 计数。
+     *
+     * @param tenantId 租户过滤（null=全平台，平台管理员视角；audit_log 不在租户行拦截白名单，
+     *                 租户侧调用必须显式传入本租户 id，由 Controller 层 RBAC 闸门约束）
+     * @param days     统计窗口天数（1~90）
+     * @return {count, days, tenantId}
+     */
+    public Map<String, Object> fallbackPricingCount(Long tenantId, int days) {
+        int d = Math.max(1, Math.min(days, 90));
+        LambdaQueryWrapper<com.gewu.module.audit.entity.AuditLog> qw =
+                new LambdaQueryWrapper<com.gewu.module.audit.entity.AuditLog>()
+                        .eq(com.gewu.module.audit.entity.AuditLog::getAction, "billing.fallback_pricing")
+                        .ge(com.gewu.module.audit.entity.AuditLog::getCreateTime, LocalDateTime.now().minusDays(d));
+        if (tenantId != null && tenantId > 0) {
+            qw.eq(com.gewu.module.audit.entity.AuditLog::getTenantId, tenantId);
+        }
+        Long count = auditLogMapper.selectCount(qw);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", count != null ? count : 0L);
+        out.put("days", d);
+        out.put("tenantId", tenantId);
         return out;
     }
 

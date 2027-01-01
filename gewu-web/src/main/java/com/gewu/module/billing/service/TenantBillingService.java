@@ -41,6 +41,8 @@ public class TenantBillingService {
     private final TenantBalanceMapper balanceMapper;
     private final BillingRecordMapper recordMapper;
     private final AuditService auditService;
+    // V3.0.1 B4.4：兑底价判定——查 llm_model 是否配置定价（无配置 = 计费走默认兑底价路径）
+    private final com.gewu.module.setting.mapper.LlmModelMapper llmModelMapper;
 
     /** 计费流水倒序（对账） */
     public List<BillingRecord> records(long tenantId, int limit) {
@@ -163,6 +165,35 @@ public class TenantBillingService {
             log.warn("[R1] 租户 {} 余额不足以扣减 {}（usage {}）——已留档", tenantId, cost, usageId);
             return BigDecimal.ZERO;
         }
+        // V3.0.1 B4.4：兑底价计费审计打标（pricing-alerts 通知化——防漏计费模型静默存在）
+        recordFallbackPricingAudit(tenantId, usageId, modelRef, cost);
         return cost;
+    }
+
+    /**
+     * V3.0.1 B4.4：兑底价计费发生（该模型无配置定价 → PricingResolver 默认价路径）时
+     * 写审计事件 {@code billing.fallback_pricing}——Admin 概览角标数据源。
+     * 审计是旁路：失败只 WARN 不阻断计费主链路。
+     */
+    private void recordFallbackPricingAudit(long tenantId, Long usageId, String modelRef, BigDecimal cost) {
+        try {
+            boolean configured = false;
+            if (modelRef != null && !modelRef.isBlank()) {
+                com.gewu.module.setting.entity.LlmModel m = llmModelMapper.selectOne(
+                        new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.setting.entity.LlmModel>()
+                                .eq(com.gewu.module.setting.entity.LlmModel::getModelRef, modelRef)
+                                .last("LIMIT 1"));
+                configured = m != null && m.getPricing() != null && !m.getPricing().isBlank()
+                        && !"null".equals(m.getPricing());
+            }
+            if (!configured) {
+                auditService.record("billing.fallback_pricing", "billing_record", String.valueOf(usageId),
+                        java.util.Map.of("tenantId", tenantId,
+                                "modelRef", modelRef == null ? "" : modelRef,
+                                "cost", cost.toPlainString()), true);
+            }
+        } catch (Exception e) {
+            log.warn("[B4.4] 兑底价计费审计失败（不阻断计费）：{}", e.getMessage());
+        }
     }
 }

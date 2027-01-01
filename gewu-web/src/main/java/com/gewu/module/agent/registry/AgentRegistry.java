@@ -261,6 +261,44 @@ public class AgentRegistry {
         init();
     }
 
+    /**
+     * V3.0.1 B4.2：R8 存量 Agent 定义快照 backfill——对无任何快照的 agent_definition 补建 v1 快照。
+     *
+     * <p>幂等：只补无快照的定义（有任意版本快照即跳过）；快照 JSON 语义与 R8 更新路径一致
+     * （{@link #toDefinition} 转换 + JSR310 mapper ISO 序列化），保证 rollback 反序列化可用。</p>
+     *
+     * <p>后台任务运行（无租户上下文 → 租户行过滤旁路），覆盖 enabled=0 的存量定义。</p>
+     *
+     * @return 本次补建的快照数量
+     */
+    public int backfillVersionSnapshots() {
+        List<AgentDefinitionEntity> all = agentDefinitionMapper.selectList(null);
+        int created = 0;
+        for (AgentDefinitionEntity entity : all) {
+            try {
+                Long existing = versionSnapshotMapper.selectCount(
+                        new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity>()
+                                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceType, "agent")
+                                .eq(com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity::getResourceId, entity.getId()));
+                if (existing != null && existing > 0) {
+                    continue;
+                }
+                var snap = new com.gewu.module.workflow.entity.DefinitionVersionSnapshotEntity();
+                snap.setResourceType("agent");
+                snap.setResourceId(entity.getId());
+                snap.setVersionNo(1);
+                snap.setSnapshotJson(objectMapper.writeValueAsString(toDefinition(entity)));
+                snap.setOperator("system-backfill");
+                versionSnapshotMapper.insert(snap);
+                created++;
+            } catch (Exception e) {
+                // 单条失败跳过（不阻断其余补建；下次启动幂等重试）
+                log.warn("[R8-backfill] Agent {} 快照补建失败（跳过）：{}", entity.getId(), e.getMessage());
+            }
+        }
+        return created;
+    }
+
     // ========== 转换方法 ==========
 
     private AgentDefinition toDefinition(AgentDefinitionEntity entity) {

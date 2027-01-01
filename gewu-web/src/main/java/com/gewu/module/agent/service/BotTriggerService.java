@@ -85,6 +85,14 @@ public class BotTriggerService {
         row.setPayloadType(ScheduleExecutionService.TYPE_AGENT_MESSAGE);
         row.setPayloadRef(botSchedulePayload(trigger));
         row.setEnabled(trigger.getEnabled());
+        // V3.0.1 B4.5 修复：调度行必须落创建者（creator_id=username）——
+        // executeAgentMessage 以创建者身份派发（resolveCreatorUserId）；缺省为 null 会导致
+        // 到点触发恒失败（task_runtime failed「调度创建者不存在」），Bot 定时触发无法闭环。
+        // 与 ScheduleController.create 的 actor(authentication) 同源。
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        row.setCreatorId(auth != null && auth.isAuthenticated() ? auth.getName() : null);
+        // 调度行挂 Bot 归属租户（与触发器行同租户；agent_message 派发按此租户隔离）
+        row.setTenantId(trigger.getTenantId());
         row.setUpdateTime(LocalDateTime.now());
         if (row.getEnabled() != null && row.getEnabled() == 1) {
             row.setNextRunAt(com.gewu.module.schedule.service.ScheduleService.computeNextRun(

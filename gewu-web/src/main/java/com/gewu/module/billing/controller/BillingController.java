@@ -78,4 +78,26 @@ public class BillingController {
     public R<List<java.util.Map<String, Object>>> pricingAlerts() {
         return R.success(statsService.pricingAlerts());
     }
+
+    /**
+     * V3.0.1 B4.4：Admin 概览角标数据源——兑底价计费次数（审计事件 billing.fallback_pricing 计数）。
+     * 平台管理员（settings:manage）可传 tenantId 过滤（缺省全平台）；
+     * 租户侧（tenant:billing:manage）强制本租户（对齐 AuditLogController RBAC 覆写语义，杜绝跨租户读审计计数）。
+     */
+    @GetMapping("/stats/fallback-pricing")
+    @PreAuthorize("hasAnyAuthority('settings:manage', 'tenant:billing:manage')")
+    public R<java.util.Map<String, Object>> fallbackPricingCount(
+            @RequestParam(required = false) Long tenantId,
+            @RequestParam(defaultValue = "7") int days) {
+        boolean platformAdmin = org.springframework.security.core.context.SecurityContextHolder.getContext()
+                .getAuthentication() != null
+                && org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()
+                        .getAuthorities().stream().anyMatch(a -> "settings:manage".equals(a.getAuthority()));
+        if (!platformAdmin) {
+            Long ctx = com.gewu.infrastructure.tenant.TenantContext.get();
+            tenantId = (ctx != null && ctx > 0) ? ctx
+                    : Long.valueOf(com.gewu.module.billing.service.TenantResolverService.DEFAULT_TENANT_ID);
+        }
+        return R.success(statsService.fallbackPricingCount(tenantId, days));
+    }
 }

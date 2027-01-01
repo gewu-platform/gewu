@@ -78,7 +78,9 @@ class ScheduleAgentMessageExecutionTest {
                 start, llm, retrieval, end,
                 mock(WorkflowRuntimeMapper.class), mock(WorkflowRuntimeNodeMapper.class),
                 dispatcher, userService,
-                mock(com.gewu.module.billing.service.TenantBillingService.class));
+                mock(com.gewu.module.billing.service.TenantBillingService.class),
+                mock(com.gewu.module.agent.registry.AgentRegistry.class),
+                mock(com.gewu.module.agent.service.BotExecutionService.class));
         // 受理留档默认成功（recordFailedDirectly 依赖返回值推进状态机；workerAgentId 为 null，用 any() 匹配）
         when(taskRuntimeService.recordQueued(any(), any(), any(), any(), any()))
                 .thenReturn(true);
@@ -194,7 +196,9 @@ class ScheduleAgentMessageExecutionTest {
                 start, llm, retrieval, end,
                 mock(WorkflowRuntimeMapper.class), mock(WorkflowRuntimeNodeMapper.class),
                 dispatcher, userService,
-                mock(com.gewu.module.billing.service.TenantBillingService.class));
+                mock(com.gewu.module.billing.service.TenantBillingService.class),
+                mock(com.gewu.module.agent.registry.AgentRegistry.class),
+                mock(com.gewu.module.agent.service.BotExecutionService.class));
 
         String runId = wfService.execute(row);
 
@@ -225,7 +229,9 @@ class ScheduleAgentMessageExecutionTest {
         ScheduleExecutionService wfService = new ScheduleExecutionService(
                 taskRuntimeService, registry, start, llm, retrieval, end,
                 runtimeMapper, mock(WorkflowRuntimeNodeMapper.class), dispatcher, userService,
-                mock(com.gewu.module.billing.service.TenantBillingService.class));
+                mock(com.gewu.module.billing.service.TenantBillingService.class),
+                mock(com.gewu.module.agent.registry.AgentRegistry.class),
+                mock(com.gewu.module.agent.service.BotExecutionService.class));
 
         ScheduleEntity row = schedule(9L, "alice", "wf-sched");
         row.setPayloadType(ScheduleExecutionService.TYPE_WORKFLOW_RUN);

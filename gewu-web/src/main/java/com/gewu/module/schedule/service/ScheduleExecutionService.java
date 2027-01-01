@@ -54,6 +54,9 @@ public class ScheduleExecutionService {
     private final com.gewu.module.billing.service.TenantBillingService billingService;
     private final AsyncTaskDispatcher asyncTaskDispatcher;
     private final UserService userService;
+    // V3.0.1 B4.5：目标为 Bot 的 agent_message 走 invoke 统一触发语义（收件箱消费/Bot 主体/审计）
+    private final com.gewu.module.agent.registry.AgentRegistry agentRegistry;
+    private final com.gewu.module.agent.service.BotExecutionService botExecutionService;
 
     public ScheduleExecutionService(TaskRuntimeService taskRuntimeService,
                                     WorkflowDefinitionRegistry definitionRegistry,
@@ -65,7 +68,9 @@ public class ScheduleExecutionService {
                                     com.gewu.module.workflow.mapper.WorkflowRuntimeNodeMapper runtimeNodeMapper,
                                     AsyncTaskDispatcher asyncTaskDispatcher,
                                     UserService userService,
-                                    com.gewu.module.billing.service.TenantBillingService billingService) {
+                                    com.gewu.module.billing.service.TenantBillingService billingService,
+                                    com.gewu.module.agent.registry.AgentRegistry agentRegistry,
+                                    com.gewu.module.agent.service.BotExecutionService botExecutionService) {
         this.taskRuntimeService = taskRuntimeService;
         this.definitionRegistry = definitionRegistry;
         // 引擎组装对齐 WorkflowController（新节点类型注册处理器列表即生效，零改引擎）
@@ -75,6 +80,8 @@ public class ScheduleExecutionService {
         this.asyncTaskDispatcher = asyncTaskDispatcher;
         this.userService = userService;
         this.billingService = billingService;
+        this.agentRegistry = agentRegistry;
+        this.botExecutionService = botExecutionService;
     }
 
     /**
@@ -219,6 +226,22 @@ public class ScheduleExecutionService {
                         schedule.getPayloadRef(),
                         "agent_message 受理失败: payloadRef.agent 不能为空（须指定非 master 的目标 Agent）",
                         startedAtMs);
+                return runId;
+            }
+            // V3.0.1 B4.5：目标是 Bot（config.role=bot）→ 走 BotExecutionService.invoke 统一触发语义——
+            // Bot 主体身份/余额预检/未读收件箱消费/agent.bot_triggered 审计；普通 Agent 保持既有直派路径。
+            // invoke 返回 null（无任务文本且收件箱空）= 本轮跳过（调度器侧按未受理处理，不重试）。
+            try {
+                var targetDef = agentRegistry.get(payload.agentId());
+                if (targetDef != null && targetDef.getConfig() != null
+                        && "bot".equals(targetDef.getConfig().getRole())) {
+                    return botExecutionService.invoke(payload.agentId(), origin, payload.message());
+                }
+            } catch (com.gewu.common.BizException botRejected) {
+                String runId = java.util.UUID.randomUUID().toString();
+                recordFailedDirectly(runId, TYPE_AGENT_MESSAGE_TASK_TYPE, origin,
+                        schedule.getPayloadRef(),
+                        "bot 调度受理失败: " + botRejected.getMessage(), startedAtMs);
                 return runId;
             }
             Long creatorUserId = resolveCreatorUserId(schedule);
