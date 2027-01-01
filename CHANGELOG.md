@@ -6,7 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## [V3.0.0] - UNRELEASED（enterprise 分支单线：企业化多租户，Flyway V101~V116）
+## [V3.0.1] - 2027-01-02（enterprise 分支：对标审计优化升级，tag `v3.0.1-ee`）
+
+> V3.0.1-PLAN 四批次（docs/plan/V3.0.1-PLAN.md），目标：能力 L4 换代后的企业型细节收尾，对标行业基准以优于标准为目标。
+
+### Added（B4 能力缺口五件）
+- **B4.1 平台模型只读视图**：`GET /api/settings/platform-models`（TENANT_ADMIN `tenant:model:manage` 可读），合并 llm_model 条目 + 平台 provider 兜底行；无密钥字段输出，读操作落审计 `platform.model_view_read`——修复租户管理员看不到平台模型、定价补录无法闭环
+- **B4.2 R8 存量定义快照 backfill**：AgentSnapshotBackfillRunner（应用启动任务，幂等只补无快照行，operator=system-backfill）；存量 11 条补建实证，`GET /{id}/versions` 全部非空
+- **B4.4 兜底价计费通知化**：chargeUsage 兜底路径落审计 `billing.fallback_pricing`（tenantId/modelRef/cost）+ 角标端点 `GET /api/billing/stats/fallback-pricing`（租户侧强制本租户覆写，堵跨租户读审计）
+- **B4.5 Bot 触发端到端修复**（两处真实链路缺陷）：BotTriggerService.createScheduleRow 补 creator_id 身份源 + 调度行挂 Bot 租户（原平台管理员建的 schedule 到点必失败）；ScheduleExecutionService.executeAgentMessage 对 role=bot 目标改走 BotExecutionService.invoke 统一语义（主体身份/余额预检/inbox 消费/审计）；冒烟 20/20 PASS（schedule 真实到点 + event 事件双路径）
+- **B4.3 配额上移评估报告**：docs/plan/quota-distributed-eval.md（Redis 令牌桶/三闸 Lua 方案盘点，触发条件挂 ROADMAP，本轮不动代码）
+
+### Added（前端 B1 标准件三件套 / B2 暗色对齐 + ⌘K / B3 本地化，gewu-web）
+- **B1.1 批量操作**：GTable rowSelection 正式 API + GTableBatchBar 新组件，接线成员/租户/Agent/知识库文档 4 页
+- **B1.2 内联校验**：GFormModal fields rules 透传 + required 自动生成 inline rule，8 处调用点迁移，硬编码拼接清零
+- **B1.3 骨架屏**：GTable loading prop（Skeleton 列对齐），10 处页面接线
+- **B2.1 暗色 token 对齐**：darkAlgorithm 注入 colorBgContainer/colorBgElevated/colorBorder/colorPrimary——三类离群色扫描归零
+- **B2.2 ⌘K 命令面板**：CommandPalette 新组件（导航+管理+租户控制台命令源按权限/模块过滤，新建会话/租户/Agent 快捷动作，双语）
+- **B3 本地化**：datetime.js 时间双格式（24h 相对/超出 Intl 绝对，8 处散落实现单源化）；format.js 数字缩写（tokens 1.2k/1.2M、金额 zh 万/en k 随 locale）；4 处「停用」danger→neutral 状态色语义统一（ui-spec §10）；html lang 随 locale 同步 + 监控 date-picker 化 + 路由/守卫/用户菜单/治理表迁词典（zh/en parity=0）
+
+### Fixed（冒烟三轮顺带修复，详见对应 commit）
+- P0 跨租户 IDOR `976a13f`、计费归属错位 `e412466`、R8 快照/回滚+审计 NPE `03d8e8a`、@提及三缺陷 `f7547ef`、AUTH-05/07 `aa4d2fd`、KB-04 403 语义 `6686f8a`、登录锁死 `61f5cd8`、对比度+label `ca9adc6`、i18n 键 `bf08527`、改密弹窗+时长 `bbe4406`、GFormModal import `275efbc`
+- 前端存量阻塞：SectionMembers openCreate 未定义（建成员弹窗不可用）、AdminBotView h/Input 未导入、emailPh @ 转义白屏
+- Prompt DELETE 端点 `e056fef`（审计顺带修复）
+
+## [V3.0.0] - 2026-12-31（enterprise 分支单线：企业化多租户，Flyway V101~V116；merge `bd58525`）
 
 > 单线纪律：enterprise 分支承载全部企业化能力；develop 不做 tenantId 功能。里程碑收口时合入主线并出 Release。
 
