@@ -52,6 +52,16 @@ public class LlmMonitorController {
     /**
      * 分页查询调用日志。P0/sec-07：ADMIN 全量；普通用户强制 userId=自己（防横向读取他人 PII）
      */
+    /**
+     * 只读查询入口（GET）：租户视角代访仅放行 GET（TenantContextFilter 对写方法 403），
+     * POST /logs 在代访下不可用，本端点为同一查询逻辑的读方法形态（V3.0.0 租户视角实证修复）。
+     * 参数经 Spring query-string 绑定 CallLogQuery（page/size/startDate 等均有 setter）。
+     */
+    @GetMapping("/logs")
+    public R<Map<String, Object>> queryLogsGet(CallLogQuery query) {
+        return queryLogs(query);
+    }
+
     @PostMapping("/logs")
     public R<Map<String, Object>> queryLogs(@RequestBody CallLogQuery query) {
         if (!usageQuotaService.isCurrentUserAdmin()) {
