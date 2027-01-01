@@ -255,14 +255,8 @@ CREATE TABLE IF NOT EXISTS knowledge_library (
 COMMENT ON TABLE knowledge_library IS '知识库实体表 - 多库隔离（V2.14.0）：文档归属与检索过滤的一等实体';
 COMMENT ON COLUMN knowledge_library.id IS '库业务键：seed 固定键 default（默认库）/ evals（评测库），用户建库为 UUID';
 
--- V2.15.0 R2：库级 embedding 绑定（可空 = 全局默认；维度随库钉死，切换模型需整库重嵌入）
-ALTER TABLE knowledge_library ADD COLUMN IF NOT EXISTS embedding_provider_id BIGINT;
-COMMENT ON COLUMN knowledge_library.embedding_provider_id IS
-    '库级向量模型绑定（V2.15.0 R2）：指向 llm_provider(id) 且 provider_type=embedding；NULL=全局默认';
-ALTER TABLE knowledge_library DROP CONSTRAINT IF EXISTS fk_knowledge_library_embedding_provider;
-ALTER TABLE knowledge_library ADD CONSTRAINT fk_knowledge_library_embedding_provider
-    FOREIGN KEY (embedding_provider_id) REFERENCES llm_provider(id) ON DELETE SET NULL;
-
+-- V2.15.0 R2：库级 embedding 绑定的 FK 定义已移至 llm_provider 建表之后
+--（llm_provider 在下方建表；FK 不可先于被引用表，2027-01-01 容器化部署实证修复）
 -- seed 默认库（承接存量文档与未指定库的上传，is_default 保护不可删）
 INSERT INTO knowledge_library (id, name, description, is_default, created_by)
 SELECT 'default', '默认知识库', '系统默认知识库（V2.14.0 seed）：承接存量文档与未指定库的上传', 1, 'system'
@@ -330,7 +324,9 @@ CREATE INDEX IF NOT EXISTS idx_document_chunk_chunk_index ON document_chunk(chun
 -- document_chunk.embedding / dimension 列废弃保留（双轨迁移纪律，V17 清理）。
 CREATE TABLE IF NOT EXISTS document_chunk_vector (
     id          BIGSERIAL       PRIMARY KEY,
-    chunk_id    BIGINT          NOT NULL REFERENCES document_chunk(id) ON DELETE CASCADE,
+    chunk_id    BIGINT          NOT NULL,
+    -- FK 由 V120__chunk_vector_fk_guarded.sql 幂等补建（V13 TRUNCATE 在全新库上要求 document_chunk 无引用方，
+    --    2027-01-01 容器化部署实证：init.sql 内联 FK 会使 V13 崩溃；FK 移交迁移层，checksum 零影响）
     library_id  TEXT            NOT NULL,
     embedding   vector          NOT NULL,
     dimension   INT             NOT NULL,
@@ -604,6 +600,15 @@ CREATE TABLE IF NOT EXISTS llm_provider (
     CONSTRAINT uk_llm_provider_name UNIQUE (name)
 );
 COMMENT ON TABLE llm_provider IS '模型服务配置表 - chat/embedding 模型服务统一配置（T3 模型配置中心）';
+
+-- V2.15.0 R2：库级 embedding 绑定（可空 = 全局默认；维度随库钉死，切换模型需整库重嵌入）
+ALTER TABLE knowledge_library ADD COLUMN IF NOT EXISTS embedding_provider_id BIGINT;
+COMMENT ON COLUMN knowledge_library.embedding_provider_id IS
+    '库级向量模型绑定（V2.15.0 R2）：指向 llm_provider(id) 且 provider_type=embedding；NULL=全局默认';
+ALTER TABLE knowledge_library DROP CONSTRAINT IF EXISTS fk_knowledge_library_embedding_provider;
+ALTER TABLE knowledge_library ADD CONSTRAINT fk_knowledge_library_embedding_provider
+    FOREIGN KEY (embedding_provider_id) REFERENCES llm_provider(id) ON DELETE SET NULL;
+
 COMMENT ON COLUMN llm_provider.name IS '配置名称（唯一，chat 侧同时作为 LangChain4jConfig.models 的模型 ID）';
 COMMENT ON COLUMN llm_provider.provider_type IS '配置类型 - chat:对话模型/embedding:向量模型';
 COMMENT ON COLUMN llm_provider.vendor IS '服务商 - volcengine/aliyun/openai（OpenAI 兼容端点）';
@@ -897,7 +902,7 @@ COMMENT ON TABLE memory_entry IS '长期记忆条目表（V2.11.0 R4）：事实
 COMMENT ON COLUMN memory_entry.category IS '记忆类别 - fact|preference|decision';
 COMMENT ON COLUMN memory_entry.source IS '来源 - manual|auto（auto 本批次预留）';
 COMMENT ON COLUMN memory_entry.embedding_status IS '向量状态 - pending|done|failed';
-COMMENT ON COLUMN memory_entry.protected IS '防投毒保护位（feat-03/M-8 两档信任）：1=manual 受保护，auto 沉淀禁止改写/删除'
+COMMENT ON COLUMN memory_entry.protected IS '防投毒保护位（feat-03/M-8 两档信任）：1=manual 受保护，auto 沉淀禁止改写/删除';
 
 CREATE INDEX IF NOT EXISTS idx_memory_entry_user ON memory_entry(user_id);
 CREATE INDEX IF NOT EXISTS idx_memory_entry_user_enabled ON memory_entry(user_id, enabled);
