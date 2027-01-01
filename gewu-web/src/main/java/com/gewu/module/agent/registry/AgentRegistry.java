@@ -158,6 +158,21 @@ public class AgentRegistry {
         }
     }
 
+    /**
+     * COLL-01：按名称查定义 id（@提及名称解析兜底）。名称唯一约束
+     * （uk name）保证至多一条；未命中返回 null。
+     */
+    public String findIdByName(String name) {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        AgentDefinitionEntity e = agentDefinitionMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<AgentDefinitionEntity>()
+                        .eq(AgentDefinitionEntity::getName, name)
+                        .last("LIMIT 1"));
+        return e != null ? e.getId() : null;
+    }
+
     public boolean isRestricted(String id) {
         AgentDefinitionEntity e = agentDefinitionMapper.selectById(id);
         return e != null && Integer.valueOf(1).equals(e.getRequiresAuthorization());

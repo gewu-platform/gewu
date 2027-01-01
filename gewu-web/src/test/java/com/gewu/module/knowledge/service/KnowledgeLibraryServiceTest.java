@@ -60,7 +60,7 @@ class KnowledgeLibraryServiceTest {
         when(libraryMapper.selectById("default")).thenReturn(lib("default", 1));
 
         assertThatThrownBy(() -> service.deleteLibrary("default"))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(com.gewu.common.BizException.class)
                 .hasMessageContaining("默认知识库不允许删除");
         verify(documentMapper, never()).deleteById(org.mockito.ArgumentMatchers.anyLong());
     }
@@ -71,7 +71,7 @@ class KnowledgeLibraryServiceTest {
                 .thenReturn(lib(KnowledgeLibraryService.EVALS_LIBRARY_ID, 0));
 
         assertThatThrownBy(() -> service.deleteLibrary(KnowledgeLibraryService.EVALS_LIBRARY_ID))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(com.gewu.common.BizException.class)
                 .hasMessageContaining("评测知识库不允许删除");
     }
 

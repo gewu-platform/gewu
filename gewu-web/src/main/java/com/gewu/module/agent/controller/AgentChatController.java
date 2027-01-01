@@ -272,13 +272,28 @@ public class AgentChatController {
                     .getContext().getAuthentication() != null
                     ? org.springframework.security.core.context.SecurityContextHolder
                             .getContext().getAuthentication().getName() : "unknown";
+            // COLL-01 修复（冒烟实证三缺陷）：① 正则禁数字开头导致 UUID 型 id（≈94%）永不匹配；
+            // ② @名称（如 @t3-bot-01）不做名称→id 解析永不命中；③ 未命中静默跳过无日志。
+            // 改为：@后宽松捕获 token（非空白），先按 id 直查、失败按名称查（registry 名称兜底），未命中 WARN。
             java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("@([A-Za-z][A-Za-z0-9_-]{1,63})").matcher(message);
+                    .compile("@([^\\s@]{1,80})").matcher(message);
             java.util.Set<String> seen = new java.util.HashSet<>();
             while (m.find()) {
-                String agentId = m.group(1);
-                if (!seen.add(agentId) || agentRegistry.get(agentId) == null) {
+                String token = m.group(1);
+                // 去尾标点（句读场景 "@t3-bot-01。"）
+                token = token.replaceAll("[。，,.;！!？?：:)】\"']+$", "");
+                if (token.isBlank() || !seen.add(token)) {
                     continue;
+                }
+                String agentId = token;
+                if (agentRegistry.get(agentId) == null) {
+                    String byName = agentRegistry.findIdByName(agentId);
+                    if (byName != null) {
+                        agentId = byName;
+                    } else {
+                        log.warn("[Mention] @{} 未匹配到任何 Agent（id 与名称均未命中），跳过投递", token);
+                        continue;
+                    }
                 }
                 String content = message.substring(m.start()).trim();
                 botExecutionService.deliver(agentId, "user:" + username, content, null);
