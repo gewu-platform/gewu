@@ -111,9 +111,9 @@
 
 # 第二部分 · 格物（Gewu）现状对照
 
-> 更新随版本走：本部分以 2026-12-22（v2.21.x / V2.22.0 立项 / V3.0.0 增补修订时点）为基准。
+> 更新随版本走：本部分以 2026-12-22 为基准；**2027-01-02 随 V3.0.0/V3.0.1 发布回写**（L4 达成，tag `v3.0.1-ee`）。
 
-## 六、当前成熟度：L3 治理型（部分项超行业基线）
+## 六、当前成熟度：L4 企业型（V3.0.0 达成；V3.0.1 对标优化收尾）
 
 ### 6.1 已达/超基线（无需动作）
 
@@ -131,14 +131,14 @@
 | 2.8 信任模型 | docs/TRUST-MODEL.md（V2.17.4）文档化先例 |
 | 四、供应链门禁 | Trivy 主门禁（CRITICAL+HIGH 阻断）+ dependency-check nightly |
 
-### 6.2 缺口 → 已规划（V2.22.0 前置 + V3.0.0 企业化）
+### 6.2 原缺口 → 已达成（V3.0.0 企业化，2026-12-31）
 
-| 行业标准条目 | 缺口现状 | 规划去向 |
+| 行业标准条目 | 原缺口 | 达成情况 |
 |---|---|---|
-| 2.5 定义版本化 | 工作流定义在文件形态 | **V2.22.0 R-A 迁库** → V3.0.0 R3.5 快照回滚 |
-| 2.6 多租户 | 无租户模型 | V3.0.0 R2/R3 |
-| 2.6 计量计费 | 有 usage 数据无计费 | V3.0.0 R1 |
-| 2.6 Agent 授权治理 | 无授权维度 | V3.0.0 R9 |
+| 2.5 定义版本化 | 工作流定义在文件形态 | ✅ R3.5 迁库 + R8 快照/回滚（V101~V119 + backfill runner） |
+| 2.6 多租户 | 无租户模型 | ✅ R2/R3 租户模型 + 九表隔离 + TenantContextFilter 代访 |
+| 2.6 计量计费 | 有 usage 数据无计费 | ✅ R1 计量计费（定价表/余额/预检/后扣幂等；V3.0.1 B4.4 兜底价告警通知化） |
+| 2.6 Agent 授权治理 | 无授权维度 | ✅ R9 申请/审批/拒绝/回收 + 执行闸门 4 对话入口 |
 | 2.6 租户级配额 | 仅用户级 token 配额 | V3.0.0 R5.4 |
 | 2.3 库级 ACL | 租户内全可见 | V3.0.0 R3.6 |
 | 2.2 授权判定查库 | JWT claim 部分依赖 | V3.0.0 R2.3（库内查询为准） |
@@ -169,3 +169,9 @@ V2.22.0（前置结构改造）→ V3.0.0（R1~R9 企业化）→ 首次 merge �
 - DeepSeek Harness——harness 品类参照（session log 真相源、capability seams 思想借鉴）
 - 协议：MCP（modelcontextprotocol 官方仓库 + modelcontextprotocol.io）、A2A（a2aproject/A2A，AAIF）、ACP（zed-industries/agent-client-protocol）、OpenAI API 兼容层
 - ⚠️ 复核记录：2026-12-22 经直连 GitHub 官方仓库/官网核实（MCP schema 版本、A2A 基金会归属、Dify 云定价档位、各平台 star 数）。Brave Search 免费档实测需绑卡（放弃）；DDG 直连超时（本机网络环境），web_search 当前用 DuckDuckGo 插件代理，不稳定时改用「GitHub API + 官网直连」混合方式复核。
+
+### 6.3 V3.0.1 对标优化收尾（2027-01-02，优于标准目标）
+
+- 能力侧：平台模型只读视图（租户定价补录闭环）/ R8 存量快照 backfill / 兜底价计费审计通知化 / Bot 触发双缺陷修复 / 配额分布式评估报告（`docs/plan/quota-distributed-eval.md`）
+- UI 侧：批量操作条 + GFormModal 内联校验 + 骨架屏（标准件三件套）；AntD 暗色 token 对齐离群色归零；⌘K 命令面板；时间双格式/数字缩写/状态色语义统一/i18n 本地化（zh/en parity=0）
+- 详细评级与三抓手：`.smoke-v3/benchmark-capability.md`、`.smoke-v3/benchmark-report.md`
